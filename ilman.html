@@ -2112,6 +2112,12 @@ PROXY_ROUTES=/v1-&gt;http://localhost:8082;/v2-&gt;http://localhost:8082</pre>
         <li>The path starts with <code>/v1</code>, so the Auth Gateway forwards the request to the User Management
           backend on port 8082. They share a pod, so this happens over <code>localhost</code>.</li>
       </ol>
+      <p class="note">
+        <strong>This example skips the gateway’s session check.</strong> <code>/v1/system/*</code> is listed in
+        <code>BYPASS_PATHS</code>, so the Auth Gateway forwards the request without looking for a login session, and the
+        backend has to authenticate it. See <em>Auth Gateway: Environment Variables for Multi-Tenant Mode</em> further
+        below.
+      </p>
 
       <h4>Why Remove the Prefix?</h4>
       <p>
@@ -2143,7 +2149,7 @@ PROXY_ROUTES=/v1-&gt;http://localhost:8082;/v2-&gt;http://localhost:8082</pre>
           <tr>
             <td>Auth Gateway</td>
             <td><code>/v1</code> or <code>/v2</code></td>
-            <td>Handles authentication and forwards to the backend</td>
+            <td>Checks the login session (except for bypassed requests) and forwards to the backend</td>
           </tr>
           <tr>
             <td>User Management backend</td>
@@ -2177,6 +2183,158 @@ curl -i "http://localhost:8080/v1/system/users/lookup?username=jane.doe%40exampl
         <strong>In short:</strong> APISIX removes <code>/user-management/api</code>, and the remaining
         <code>/v1/...</code> request goes through the Auth Gateway to the backend. See <em>Why the Auth Gateway is
           Deployed as a Sidecar</em> further below for the reasons behind this setup.
+      </p>
+    </section>
+
+    <section>
+      <h3>Azure Front Door to a Private Origin — Host Header, DNS and TLS</h3>
+      <p>
+        This example follows a health check request to <code>iam-config-management</code>, and explains why the public
+        URL works while the origin URL doesn’t:
+      </p>
+      <pre>
+✅ https://rgn-us.nxs-dev.ifscsc.cloud/iam-config-management/api/healthz
+❌ https://nxs-dev-use2-01-rgn01-sys01.nxs-dev.ifscsc.cloud/iam-config-management/api/healthz</pre>
+
+      <h4>The Configuration</h4>
+      <p><strong>Azure Front Door</strong> (<code>nxs-dvl-glb-01-fd-profile</code>):</p>
+      <pre>
+Domain:              rgn-us.nxs-dev.ifscsc.cloud
+Route:               nxs-dev-rgn-use2
+Origin group:        nxs-dev-rgn-us-origins-group
+Origin host name:    nxs-dev-use2-01-rgn01-sys01.nxs-dev.ifscsc.cloud
+Origin host header:  nxs-dev-use2-01-rgn01-sys01.nxs-dev.ifscsc.cloud</pre>
+      <p><strong>Ingress</strong> (relevant parts only):</p>
+      <pre>
+metadata:
+  annotations:
+    cert-manager.io/cluster-issuer: dns-issuer
+    k8s.apisix.apache.org/use-regex: "true"
+    k8s.apisix.apache.org/rewrite-target-regex: ^/iam-config-management/api(/|$)(.*)
+    k8s.apisix.apache.org/rewrite-target-regex-template: /$2
+    k8s.apisix.apache.org/upstream-scheme: http
+spec:
+  ingressClassName: apisix
+  rules:
+    - host: nxs-dev-use2-01-rgn01-sys01.nxs-dev.ifscsc.cloud
+      http:
+        paths:
+          - path: /iam-config-management/api(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: iam-config-management-back
+                port:
+                  number: 80        # the Service forwards this to targetPort 8082</pre>
+
+      <h4>How the Request Reaches the Pod</h4>
+      <pre>
+Browser
+ │  https://rgn-us.nxs-dev.ifscsc.cloud/iam-config-management/api/healthz
+ ↓
+Public DNS: rgn-us... → ...azurefd.net → Front Door's public IP
+ ↓
+Azure Front Door                                  TLS #1 ends here
+ │  domain → route → origin group
+ │  Host becomes nxs-dev-use2-01-rgn01-sys01.nxs-dev.ifscsc.cloud
+ ↓
+APISIX (private IP)                               TLS #2 ends here
+ │  Ingress matches host + path
+ │  path becomes /healthz
+ ↓
+Service iam-config-management-back:80 → pod:8082  plain HTTP</pre>
+      <ul>
+        <li>
+          <strong>Host:</strong> the <em>origin host header</em> setting makes Front Door replace <code>rgn-us...</code>
+          with the origin’s name. The Ingress only has a rule for the origin’s name, so without this setting the request
+          wouldn’t match it. (The tenant domains described earlier work differently: there, Front Door keeps the
+          original host.)
+        </li>
+        <li>
+          <strong>Path:</strong> in <code>^/iam-config-management/api(/|$)(.*)</code>, <code>$1</code> captures the
+          <code>/</code> and <code>$2</code> captures <code>healthz</code>. The template <code>/$2</code> therefore
+          produces <code>/healthz</code>.
+        </li>
+      </ul>
+
+      <h4>Why Doesn’t the Origin URL Work?</h4>
+      <p>The origin’s hostname doesn’t exist in public DNS, so the request fails before it is even sent:</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Hostname</th>
+            <th>Public DNS result</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>rgn-us.nxs-dev.ifscsc.cloud</code></td>
+            <td>Front Door’s public IP</td>
+          </tr>
+          <tr>
+            <td><code>nxs-dev-use2-01-rgn01-sys01.nxs-dev.ifscsc.cloud</code></td>
+            <td><code>NXDOMAIN</code> (no such name)</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        A DNS record alone may not be enough. APISIX is exposed on a <strong>private IP</strong>, so you must also be on
+        a network that can reach it (e.g., a VPN or a VM in the VNet).
+      </p>
+      <p class="note">
+        <strong>Then how does Front Door reach it?</strong> Front Door can connect to private origins through
+        <strong>Azure Private Link</strong> (Premium tier), which doesn’t need a public DNS record for the origin. To
+        check whether an origin uses it, look for <em>Enable private link service</em> in the origin’s settings. Keeping
+        the origin private is usually deliberate: it stops people from bypassing Front Door and its security rules.
+      </p>
+
+      <h4>There Are Two TLS Connections</h4>
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>TLS #1</th>
+            <th>TLS #2</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Between</td>
+            <td>Browser and Front Door</td>
+            <td>Front Door and APISIX</td>
+          </tr>
+          <tr>
+            <td>Certificate for</td>
+            <td><code>rgn-us.nxs-dev.ifscsc.cloud</code></td>
+            <td><code>nxs-dev-use2-01-rgn01-sys01.nxs-dev.ifscsc.cloud</code></td>
+          </tr>
+          <tr>
+            <td>Issued by</td>
+            <td>DigiCert</td>
+            <td>cert-manager, using the <code>dns-issuer</code> cluster issuer</td>
+          </tr>
+          <tr>
+            <td>Checked by</td>
+            <td>The browser</td>
+            <td>Front Door</td>
+          </tr>
+        </tbody>
+      </table>
+      <ul>
+        <li>Front Door decrypts the request, reads it to choose a route, then encrypts it again for the origin. The
+          browser never sees the second certificate.</li>
+        <li>TLS #2 is only used if the route’s <strong>forwarding protocol</strong> is <em>HTTPS only</em>, or <em>Match
+            incoming request</em> when the client used HTTPS.</li>
+        <li>For TLS #2, the origin’s certificate must come from a trusted public CA and match the origin host name.
+          Front Door doesn’t accept self-signed certificates.</li>
+        <li>From APISIX to the pod, traffic is plain HTTP because of <code>upstream-scheme: http</code>, unless a service
+          mesh encrypts it.</li>
+      </ul>
+
+      <p class="tip">
+        <strong>In short:</strong> the public hostname leads to Front Door, and the origin hostname is only for the
+        connection between Front Door and the cluster. Each hostname has its own certificate, which is why there are two
+        TLS connections.
       </p>
     </section>
 
@@ -5613,8 +5771,181 @@ iss = https://idsvr.company.com/oauth/v2/oauth-anonymous
       <p class="note">
         ⚠️ One nuance worth noting: in multi-tenant mode, the gRPC response carries a
         <code>ClientSecretName</code> (not the secret itself), while single-tenant mode provides the
-        <code>ClientSecret</code> directly in config. This suggests the actual secret resolution for
-        multi-tenant happens elsewhere (likely from a secrets manager or Kubernetes secret).
+        <code>ClientSecret</code> directly in config. In multi-tenant mode the gateway uses that name to
+        read the actual secret from a secret store, which is Azure Key Vault by default.
+      </p>
+    </section>
+
+    <section>
+      <h3>Auth Gateway: Environment Variables for Multi-Tenant Mode</h3>
+
+      <p>
+        Example for an auth-gateway running as a sidecar next to the User Management backend:
+      </p>
+      <pre>
+# Mode and application
+DEPLOYMENT_TYPE=multitenant
+APPLICATION_ID=user-management-app
+
+# Server and routing
+HTTP_SERVER_PORT=9082
+PROXY_ROUTES=/v1-&gt;http://localhost:8082;/v2-&gt;http://localhost:8082
+
+# Requests that skip the gateway's session check
+BYPASS_HEADERS=Authorization
+BYPASS_PATHS=/v1/system/*;/v2/system/*;/v1/internal/*
+
+# Tenant configuration (from User Management, over gRPC)
+USER_MANAGEMENT_SERVICE_ADDRESS=localhost:50051
+USER_MANAGEMENT_SERVICE_ACCOUNT_TOKEN_FILE=/var/run/secrets/kubernetes.io/serviceaccount/token
+TENANT_CONFIG_CACHE_TTL=10m
+
+# Client secrets
+AZURE_KEYVAULT_URL=https://&lt;KEYVAULT_NAME&gt;.vault.azure.net/
+
+# Sessions
+SESSION_STORAGE_TYPE=redis
+REDIS_CONNECTION_STRING=&lt;from the user-management-secrets Kubernetes Secret&gt;
+
+# Other
+ENABLE_CORS=true
+LOG_LEVEL=DEBUG</pre>
+
+      <h4>What Each Variable Does</h4>
+      <p>The gateway won’t start in multi-tenant mode without the variables marked <strong>Required</strong>. The others
+        have a default or are optional, but usually need setting too.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Variable</th>
+            <th>Default</th>
+            <th>What it does</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>DEPLOYMENT_TYPE</code></td>
+            <td><strong>Required</strong></td>
+            <td>Must be <code>multitenant</code>. If it is not set, the gateway runs in <code>single-tenant</code> mode
+              and asks for a different set of variables.</td>
+          </tr>
+          <tr>
+            <td><code>APPLICATION_ID</code></td>
+            <td><strong>Required</strong></td>
+            <td>Which of the tenant’s applications this gateway handles logins for. It also sets the default cookie
+              name: <code>&lt;APPLICATION_ID&gt;-auth</code>.</td>
+          </tr>
+          <tr>
+            <td><code>HTTP_SERVER_PORT</code></td>
+            <td><strong>Required</strong></td>
+            <td>The port the gateway listens on. The Kubernetes service’s <code>targetPort</code> must point to it.</td>
+          </tr>
+          <tr>
+            <td><code>PROXY_ROUTES</code></td>
+            <td><strong>Required</strong></td>
+            <td>Where to forward requests, as <code>prefix-&gt;target</code> pairs separated by <code>;</code>. The
+              prefix is <strong>not</strong> removed. A path that matches no route gets a 404.</td>
+          </tr>
+          <tr>
+            <td><code>USER_MANAGEMENT_SERVICE_ADDRESS</code></td>
+            <td><strong>Required</strong></td>
+            <td>gRPC address used to look up a tenant by its host (<code>FindTenantByHost</code>). It is
+              <code>localhost</code> here only because User Management runs in the same pod.</td>
+          </tr>
+          <tr>
+            <td><code>USER_MANAGEMENT_SERVICE_ACCOUNT_TOKEN_FILE</code></td>
+            <td><strong>Required</strong></td>
+            <td>The Kubernetes token the gateway uses to authenticate to User Management. The file is read once, at
+              startup, and must not be empty.</td>
+          </tr>
+          <tr>
+            <td><code>AZURE_KEYVAULT_URL</code></td>
+            <td><strong>Required</strong></td>
+            <td>The Key Vault that holds each tenant’s OAuth client secret. Only required with the default secret store
+              (<code>SECRET_STORE_BACKEND=keyvault</code>).</td>
+          </tr>
+          <tr>
+            <td><code>SESSION_STORAGE_TYPE</code></td>
+            <td><code>memory</code></td>
+            <td>Where sessions and cached tenant configuration are kept. With <code>memory</code>, sessions are lost on
+              restart and not shared between pods, so use <code>redis</code> in a cluster.</td>
+          </tr>
+          <tr>
+            <td><code>REDIS_CONNECTION_STRING</code></td>
+            <td><code>redis://localhost:6379</code></td>
+            <td>The Redis connection. It can contain a password, so load it from a Kubernetes Secret.</td>
+          </tr>
+          <tr>
+            <td><code>BYPASS_HEADERS</code></td>
+            <td>Empty</td>
+            <td>Header <strong>names</strong> that skip the session check when present, separated by <code>;</code>.</td>
+          </tr>
+          <tr>
+            <td><code>BYPASS_PATHS</code></td>
+            <td>Empty</td>
+            <td>Path patterns that skip the session check, separated by <code>;</code>. <code>*</code> matches anything,
+              including <code>/</code>.</td>
+          </tr>
+          <tr>
+            <td><code>TENANT_CONFIG_CACHE_TTL</code></td>
+            <td><code>10m</code></td>
+            <td>How long a tenant’s configuration is cached. Changes to a tenant can take up to this long to appear.
+            </td>
+          </tr>
+          <tr>
+            <td><code>ENABLE_CORS</code></td>
+            <td><code>false</code></td>
+            <td>Allows browser calls from other origins. Leave it off unless a frontend on another domain needs it.</td>
+          </tr>
+          <tr>
+            <td><code>LOG_LEVEL</code></td>
+            <td>—</td>
+            <td><code>DEBUG</code> helps when troubleshooting. Use <code>INFO</code> in production to reduce noise.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h4>How the Bypass Settings Work</h4>
+      <p>
+        Normally the gateway looks for a session cookie, gets the user’s access token from the session, and adds it to
+        the request. The bypass settings skip that step for callers that don’t have a browser session, such as other
+        services and mobile apps:
+      </p>
+      <pre>
+Has a header listed in BYPASS_HEADERS?  ── yes ─→ forward as is
+        │ no
+Path matches BYPASS_PATHS?              ── yes ─→ forward as is
+        │ no
+Valid session cookie?                   ── yes ─→ add "Authorization: Bearer &lt;token&gt;" and forward
+        │ no
+401, or a redirect to login for paths in PAGE_PATH_PATTERNS</pre>
+      <p class="note">
+        <strong>Bypass doesn’t mean “allowed”.</strong> It only means the gateway doesn’t check the request. With
+        <code>BYPASS_HEADERS=Authorization</code>, any request with an <code>Authorization</code> header is forwarded,
+        even if the token is invalid. The backend must authenticate every bypassed request itself.
+      </p>
+      <ul>
+        <li>Write header names in their standard form (<code>Authorization</code>, not <code>authorization</code>).
+          Otherwise they won’t match.</li>
+        <li>Patterns are compared with the path the gateway receives, <em>after</em> APISIX has removed
+          <code>/user-management/api</code>.</li>
+        <li><code>/v1/system/*</code> matches everything below <code>/v1/system/</code>, but not
+          <code>/v1/system</code> itself.</li>
+      </ul>
+
+      <h4>Loading the Redis Connection String From a Secret</h4>
+      <pre>
+env:
+  - name: REDIS_CONNECTION_STRING
+    valueFrom:
+      secretKeyRef:
+        name: user-management-secrets
+        key: REDIS_CONNECTION_STRING</pre>
+
+      <p class="tip">
+        <strong>What about the OAuth client ID and URLs?</strong> They are not environment variables in multi-tenant
+        mode, because each tenant has its own. The gateway gets them from User Management at runtime. In single-tenant
+        mode they come from <code>SINGLE_TENANT_OAUTH_*</code> and <code>SINGLE_TENANT_REDIRECT_URL</code> instead.
       </p>
     </section>
 
