@@ -96,7 +96,9 @@
                 to the newest compatible minor or patch version. Without <code>-u</code>,
                 <code>go get</code> only adds the package if it isn't already present, or locks it to the
                 version you explicitly specify. Downloaded modules are stored in the module cache at
-                <code>$GOPATH/pkg/mod</code> (check with <code>go env GOPATH</code>).</li>
+                <code>$GOPATH/pkg/mod</code> (check with <code>go env GOPATH</code>).<br />
+                <code>go get</code> updates <strong>both</strong> files: the version in <code>go.mod</code> and
+                the checksums in <code>go.sum</code>.</li>
             <li><code>go mod download</code> - pre-downloads dependencies into the module cache
                 (<code>$GOPATH/pkg/mod</code>) without changing <code>go.mod</code> or <code>go.sum</code>.
                 <strong>What to download</strong> comes from <code>go.mod</code>; <strong>whether the download
@@ -119,13 +121,17 @@
             </li>
             <li><code>go env</code> - shows Go env vars (<code>GOPATH</code>, <code>GOROOT</code>, etc.).</li>
             <li><code>go list -m all</code> - lists every module the project depends on.</li>
+            <li><code>go work use &lt;path&gt;</code> - adds a module to the workspace by listing its folder in
+                <code>go.work</code> (e.g. <code>go work use ./cmd/auth-gateway</code>). Use
+                <code>go work use -r .</code> to add every module under the current folder.</li>
             <li><code>go work sync</code> - after the workspace picks shared dependency versions, writes that
                 choice into <strong>every</strong> module's <code>go.mod</code>. Does <em>not</em> run
                 automatically after <code>go get</code> — see
                 <a href="#go-workspaces">Go workspaces</a> below.</li>
             <li><code>go mod why -m &lt;module&gt;</code> - answers:
                 <em>"Who is pulling this dependency into my dependency graph?"</em>
-                (e.g. <code>go mod why -m google.golang.org/grpc</code>).</li>
+                (e.g. <code>go mod why -m google.golang.org/grpc</code>). The <code>-m</code> flag means the
+                name you pass is a <strong>module</strong>, not a single package.</li>
         </ul>
 
         <h3>Go executables</h3>
@@ -263,6 +269,25 @@ go 1.26.1
                 in <code>go.mod</code>, and writes their checksums into <code>go.sum</code>.
             </li>
         </ol>
+        <div class="tip">
+            <p>
+                <strong>You often don't need <code>go get</code> at all.</strong> If your code already imports the
+                package, run <code>go mod tidy</code>. It finds the missing module, downloads the latest version,
+                and updates <code>go.mod</code> and <code>go.sum</code>. Use <code>go get</code> when you want to
+                choose or change the version.
+            </p>
+            <p>
+                <code>go build</code> is <strong>not</strong> enough. Since Go 1.16 it doesn't change
+                <code>go.mod</code>, so a missing dependency gives this error instead:
+            </p>
+            <pre><code>no required module provides package github.com/google/uuid; to add it:
+    go get github.com/google/uuid
+</code></pre>
+            <p>
+                If the module is already in <code>go.mod</code> and just isn't on your machine yet (e.g. after
+                <code>git clone</code>), <code>go build</code> does download it.
+            </p>
+        </div>
 
         <h3>Updating a dependency version</h3>
         <p>
@@ -272,13 +297,13 @@ go 1.26.1
 go get github.com/gin-gonic/gin@latest    # update to the latest released version
 </code></pre>
         <p>
-            <code>go get</code> updates <code>go.mod</code> immediately. Always follow it with
-            <code>go mod tidy</code> to:
+            <code>go get</code> updates both <code>go.mod</code> and <code>go.sum</code> immediately. Always follow
+            it with <code>go mod tidy</code> to:
         </p>
         <ul>
             <li>Remove transitive dependencies that the old version used but the new version no longer needs.</li>
             <li>Add any new transitive dependencies the updated version requires.</li>
-            <li>Refresh the checksums in <code>go.sum</code>.</li>
+            <li>Remove checksums from <code>go.sum</code> that are no longer needed, and add any that are missing.</li>
         </ul>
         <pre><code>go get github.com/gin-gonic/gin@latest
 go mod tidy
@@ -525,7 +550,7 @@ go get google.golang.org/grpc@v1.79.3
                 </tr>
                 <tr>
                     <td><code>go get</code></td>
-                    <td>Yes — updates that module's <code>go.mod</code></td>
+                    <td>Yes — updates that module's <code>go.mod</code> and <code>go.sum</code></td>
                     <td>Can add checksums if workspace resolution needs them</td>
                 </tr>
                 <tr>
@@ -535,7 +560,7 @@ go get google.golang.org/grpc@v1.79.3
                 </tr>
                 <tr>
                     <td><code>go build</code> / <code>go test</code> / <code>go run</code></td>
-                    <td>May update <code>go.mod</code> / <code>go.sum</code> when resolving imports</td>
+                    <td>No — reads them only (since Go 1.16), and stops with an error if something is missing</td>
                     <td>Can add checksums if workspace resolution needs them</td>
                 </tr>
                 <tr>
@@ -640,6 +665,18 @@ go get google.golang.org/grpc@v1.79.3
         </ul>
         <pre><code>go mod why -m google.golang.org/genproto/googleapis/rpc
 </code></pre>
+        <p><strong>What does <code>-m</code> do?</strong> It tells Go how to read the name you pass:</p>
+        <ul>
+            <li><strong>With <code>-m</code></strong>, the name is a <strong>module</strong>. Go shows the shortest
+                import chain to <em>any</em> package inside it.</li>
+            <li><strong>Without <code>-m</code></strong>, the name is one exact <strong>package</strong>. Go only
+                looks for a chain to that package.</li>
+        </ul>
+        <p>
+            Names in <code>go.mod</code>, <code>go list -m all</code> and security scanner reports are modules, so
+            you usually want <code>-m</code>. Without it, Go can say the package isn't needed even though your code
+            uses another package from the same module.
+        </p>
         <p>Example output:</p>
         <pre><code># google.golang.org/genproto/googleapis/rpc
 cmd/auth-gateway/generated/api/v1
@@ -1037,16 +1074,73 @@ func divide(a, b int) (int, error) {
 </code></pre>
 
         <h3><code>defer</code>, <code>panic</code>, and <code>recover</code></h3>
-        <ul>
-            <li><code>defer</code> - executes the call when the surrounding function returns. LIFO order.</li>
-            <li><code>panic</code> - aborts the normal flow and starts unwinding.</li>
-            <li><code>recover</code> - regains control of a panicking goroutine; only works inside a deferred
-                function.</li>
-        </ul>
-        <pre><code>func processRequest() {
-    defer fmt.Println("Cleanup: closing DB connection")
+        <p>
+            These three work together: <code>defer</code> schedules cleanup, <code>panic</code> stops the normal
+            flow, and <code>recover</code> stops the panic from crashing the program.
+        </p>
 
-    defer func() {
+        <h4><code>defer</code> - run this when the function ends</h4>
+        <p>
+            <code>defer</code> postpones a function call until the surrounding function ends, whether it returns
+            normally, returns early with an error, or panics. Use it for cleanup such as closing files, unlocking
+            mutexes and cancelling contexts, and write it right after you get the resource:
+        </p>
+        <pre><code>file, err := os.Open("data.txt")
+if err != nil {
+    return err
+}
+defer file.Close() // runs however the function ends
+</code></pre>
+        <ul>
+            <li><strong>Last in, first out:</strong> with several <code>defer</code> statements, the last one runs
+                first.</li>
+            <li><strong>Arguments are evaluated immediately:</strong> <code>defer fmt.Println(x)</code> prints the
+                value <code>x</code> had at the <code>defer</code> line, not its value when the function ends.</li>
+            <li><strong>Be careful in loops:</strong> deferred calls run when the <em>function</em> ends, not after
+                each iteration, so files opened in a loop all stay open until then.</li>
+            <li><code>os.Exit</code> and <code>log.Fatal</code> end the program without running deferred calls.</li>
+        </ul>
+
+        <h4><code>panic</code> - something is badly wrong</h4>
+        <p>
+            A panic happens when you call <code>panic(...)</code>, or when Go hits a runtime error such as a nil
+            pointer dereference or an index out of range. Then:
+        </p>
+        <ol>
+            <li>The current function stops immediately.</li>
+            <li>Its deferred calls run.</li>
+            <li>The same happens in the function that called it, and so on up the call stack.</li>
+            <li>If nothing recovers the panic, the <strong>whole program</strong> crashes and prints a stack trace,
+                even if the panic happened in just one goroutine.</li>
+        </ol>
+        <p>
+            Don't use <code>panic</code> for expected problems such as invalid input or a failed request. Return an
+            <code>error</code> instead. Keep <code>panic</code> for bugs, or for startup failures the program can't
+            continue from.
+        </p>
+
+        <h4><code>recover</code> - stop the panic</h4>
+        <p>
+            <code>recover</code> stops the panic and returns the value passed to <code>panic</code>. If there is no
+            panic, it returns <code>nil</code>.
+        </p>
+        <ul>
+            <li>It only works when called <strong>directly inside a deferred function</strong>.</li>
+            <li>It only catches panics in the <strong>same goroutine</strong>. A <code>recover</code> in
+                <code>main</code> can't save the program from a panic in another goroutine.</li>
+            <li>The function that panicked does <strong>not</strong> continue from where it stopped. It ends, and its
+                caller carries on.</li>
+        </ul>
+        <p>
+            A common use is in web servers: recovery middleware such as <code>gin.Recovery()</code> turns a panic in
+            one request into a 500 response, so the server keeps running.
+        </p>
+
+        <h4>All three together</h4>
+        <pre><code>func processRequest() {
+    defer fmt.Println("Cleanup: closing DB connection") // runs second
+
+    defer func() { // runs first
         if r := recover(); r != nil {
             fmt.Println("Recovered from panic:", r)
         }
@@ -1054,7 +1148,7 @@ func divide(a, b int) (int, error) {
 
     fmt.Println("Processing request...")
     panic("database connection lost")
-    fmt.Println("Never executes")
+    // any code here would never run
 }
 
 func main() {
@@ -1132,9 +1226,17 @@ go func() {
 
         <h3><code>sync.RWMutex</code> - reader/writer locks</h3>
         <p>
-            <code>RWMutex</code> distinguishes between readers and writers. Multiple readers can hold the lock
-            <em>at the same time</em>; writers are exclusive.
+            <code>RWMutex</code> distinguishes between readers and writers. Multiple goroutines can hold the
+            <strong>read lock</strong> at the same time, but only one goroutine can hold the
+            <strong>write lock</strong> at a time.
         </p>
+        <ul>
+            <li><strong>When a goroutine holds the read lock</strong>, no other goroutine can get the write lock. As a
+                result, write operations are blocked until every read lock is released. Other goroutines can still
+                read.</li>
+            <li><strong>When a goroutine holds the write lock</strong>, no other goroutine can get the write lock or
+                the read lock. As a result, all other read and write operations are blocked until it is released.</li>
+        </ul>
         <pre><code>rw.Lock()    // write lock - blocks all reads & other writes
 rw.Unlock()
 
@@ -1243,6 +1345,40 @@ v := ctx.Value("userID")
 ctx2, cancel2 := context.WithCancel(context.Background())
 cancel2() // triggers ctx2.Done()
 </code></pre>
+
+        <h4 id="context-resources">What resources are released when a context is cancelled?</h4>
+        <p>Calling <code>cancel()</code>, or reaching the timeout, releases what the <strong>context itself</strong>
+            uses:</p>
+        <ul>
+            <li><strong>The timer</strong> that <code>WithTimeout</code> started to track the deadline.</li>
+            <li><strong>The link from the parent context.</strong> The parent keeps a reference to each child it may
+                need to cancel. Removing it lets the garbage collector free the child.</li>
+            <li><strong>All child contexts</strong> created from this one, which are cancelled too.</li>
+        </ul>
+        <p>
+            It also closes the <code>ctx.Done()</code> channel. That is only a <strong>signal</strong>: it wakes up any
+            goroutine waiting on it, so the goroutine can stop and clean up after itself.
+        </p>
+        <p><strong>What is <em>not</em> released automatically:</strong></p>
+        <ul>
+            <li><strong>Goroutines.</strong> Go never stops a goroutine from outside. One that doesn't check
+                <code>ctx.Done()</code> keeps running.</li>
+            <li><strong>Files, locks, HTTP response bodies and database rows.</strong> You still need to close or
+                unlock them yourself, usually with <code>defer</code>.</li>
+        </ul>
+        <p>
+            Libraries that accept a context do react to the signal. For example, an <code>http.Client</code> request
+            created with <code>NewRequestWithContext</code> is aborted, and so is a database call such as
+            <code>QueryContext</code> if the driver supports it.
+        </p>
+        <div class="tip">
+            <p>
+                <strong>Why call <code>cancel()</code> if the timeout does it anyway?</strong> If the work finishes in
+                50ms but the timeout is 2 seconds, the timer and the parent's reference stay in memory for the rest of
+                the 2 seconds. In a busy server, that adds up. With <code>WithCancel</code> there is no timeout, so
+                they stay until the parent is cancelled. Calling <code>cancel()</code> more than once is safe.
+            </p>
+        </div>
 
         <h3>The <code>net/http</code> package</h3>
         <pre><code>http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -1656,7 +1792,8 @@ defer cancel()                         // always call cancel to release resource
 </code></pre>
         <p>
             <code>WithTimeout</code> and <code>WithCancel</code> both return a child context and a cancel
-            function. Call the cancel function even if the timeout fires (<code>defer cancel()</code>).
+            function. Call the cancel function even if the timeout fires (<code>defer cancel()</code>). See
+            <a href="#context-resources">what resources are released when a context is cancelled</a>.
         </p>
         <p>
             <code>ctx.Err()</code> returns <code>context.DeadlineExceeded</code> for timeouts and
