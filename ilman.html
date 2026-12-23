@@ -2061,6 +2061,126 @@ Azure Subscription
     </section>
 
     <section>
+      <h3>Request Flow Inside the Cluster — APISIX → Auth Gateway → User Management Backend</h3>
+      <p>
+        The previous section showed how a request gets from the client to the cluster. This one follows an API request
+        from APISIX to the backend, and shows how its path changes on the way.
+      </p>
+
+      <p class="example">Example request:</p>
+      <pre>
+https://testauto24r1-ppl.tenants.nxs-dev.ifscsc.cloud/user-management/api/v1/system/users/lookup?username=jane.doe%40example.com</pre>
+      <p><code>%40</code> is the URL-encoded form of <code>@</code>.</p>
+
+      <pre>
+Client
+ ↓
+Azure Front Door
+ ↓   /user-management/api/v1/system/users/lookup
+APISIX                    (removes /user-management/api)
+ ↓   /v1/system/users/lookup
+Service: user-management-back:80
+ ↓
+Auth Gateway              (same pod as the backend; matches /v1)
+ ↓   /v1/system/users/lookup
+User Management backend   (localhost:8082)</pre>
+
+      <h4>Step by Step</h4>
+      <ol>
+        <li>The client sends the request. Azure Front Door receives it first and forwards it to the cluster.</li>
+        <li>Inside the cluster, the request first reaches <strong>APISIX</strong>.</li>
+        <li>
+          APISIX matches the <code>/user-management/api</code> prefix and removes it from the path. The query string is
+          kept:
+          <pre>
+/user-management/api/v1/system/users/lookup?username=...
+                    ↓
+/v1/system/users/lookup?username=...</pre>
+        </li>
+        <li>APISIX sends the rewritten request to the Kubernetes service configured in the route:
+          <code>user-management-back:80</code>.</li>
+        <li>
+          The service passes it to a User Management pod. The service’s target port belongs to the
+          <strong>Auth Gateway</strong> sidecar, not the backend, so the Auth Gateway receives the request first.
+        </li>
+        <li>
+          The Auth Gateway checks the path against its configured proxy routes:
+          <pre>
+PROXY_ROUTES=/v1-&gt;http://localhost:8082;/v2-&gt;http://localhost:8082</pre>
+          Each entry means <code>path prefix -&gt; destination</code>, and entries are separated by <code>;</code>.
+        </li>
+        <li>The path starts with <code>/v1</code>, so the Auth Gateway forwards the request to the User Management
+          backend on port 8082. They share a pod, so this happens over <code>localhost</code>.</li>
+      </ol>
+
+      <h4>Why Remove the Prefix?</h4>
+      <p>
+        <code>/user-management/api</code> is only an <strong>external routing prefix</strong>. Many applications share
+        the same domain, and APISIX uses the prefix to decide which one should get the request. The backend only needs
+        to know its own routes (<code>/v1/...</code>), so the external URL can change without changing the backend.
+      </p>
+
+      <h4>Which Component Does What?</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>Component</th>
+            <th>Decides based on</th>
+            <th>What it does</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>APISIX</td>
+            <td>Host and <code>/user-management/api</code></td>
+            <td>Chooses the application and removes the prefix</td>
+          </tr>
+          <tr>
+            <td>Kubernetes service</td>
+            <td>Pod labels and readiness</td>
+            <td>Chooses one of the ready pods</td>
+          </tr>
+          <tr>
+            <td>Auth Gateway</td>
+            <td><code>/v1</code> or <code>/v2</code></td>
+            <td>Handles authentication and forwards to the backend</td>
+          </tr>
+          <tr>
+            <td>User Management backend</td>
+            <td><code>/v1/system/users/lookup</code></td>
+            <td>Runs the actual API logic</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p class="note">
+        <strong>Ingress vs APISIX:</strong> a Kubernetes <em>Ingress</em> is only a set of routing rules. The request
+        doesn’t pass through it. The APISIX gateway reads those rules and does the actual routing and rewriting.
+      </p>
+
+      <h4>Debugging a Wrong Path (e.g., 404)</h4>
+      <p>Skip APISIX and call the service directly, using the path <strong>without</strong> the external prefix:</p>
+      <pre>
+kubectl port-forward -n user-management svc/user-management-back 8080:80
+
+# in another terminal
+curl -i "http://localhost:8080/v1/system/users/lookup?username=jane.doe%40example.com"</pre>
+      <ul>
+        <li><strong>Works here but returns 404 through the public URL:</strong> check the APISIX route and path rewrite.
+        </li>
+        <li><strong>Returns 404 here too:</strong> check <code>PROXY_ROUTES</code> and the backend’s own routes.</li>
+        <li><strong>Returns 401 or redirects to login:</strong> the request reached the Auth Gateway or the backend, but
+          it isn’t authenticated.</li>
+      </ul>
+
+      <p class="tip">
+        <strong>In short:</strong> APISIX removes <code>/user-management/api</code>, and the remaining
+        <code>/v1/...</code> request goes through the Auth Gateway to the backend. See <em>Why the Auth Gateway is
+          Deployed as a Sidecar</em> further below for the reasons behind this setup.
+      </p>
+    </section>
+
+    <section>
       <h3>What Is kubeconfig?</h3>
       <p>
         Think of <strong>kubeconfig</strong> as your local address book for Kubernetes clusters, with connection
@@ -5789,27 +5909,26 @@ iss = https://idsvr.company.com/oauth/v2/oauth-anonymous
     </section>
 
     <section>
-      <h3>Conditions for Syncing an Environment to User Management</h3>
-
-      <p>
-        If any element within the <code>environment</code> array contains the following properties, then
-        it will be synced to user-management:
-      </p>
-
-      <pre>
-"region": "US",
-"tenant.status": "CURITY_CONFIGURED",
-"tenant.lecstatus": "ACTIVE"
-      </pre>
-    </section>
-
-    <section>
       <h3>When Are Curity Profiles Created From Access Studio?</h3>
 
-      <p>Curity profiles are created from Access Studio when:</p>
+      <p>For each qualifying tenant, Access Studio creates the following in Curity:</p>
+      <ul>
+        <li>The <strong>authentication profile</strong> (handles login)</li>
+        <li>The <strong>token profile</strong> (issues tokens)</li>
+        <li>The tenant’s <strong>database client</strong></li>
+      </ul>
 
+      <p>They are created when the tenant is <strong>not on shared IAM</strong> and <strong>at least one</strong> of
+        these is true:</p>
+      <ul>
+        <li>The tenant’s <code>capabilities.usermanagement</code> is <code>true</code></li>
+        <li>The customer’s <code>residencyoption</code> is <code>remote</code></li>
+      </ul>
+
+      <p>The tenant’s status must also allow it. The full condition, in pseudocode:</p>
       <pre>
-LecTenantStatusActive
+NOT on shared IAM
+  AND LecTenantStatusActive
   AND !TenantStatusCurityConfigurationFailed
   AND !TenantStatusDeprovisioning
   AND !TenantStatusDeleted
@@ -5818,6 +5937,76 @@ LecTenantStatusActive
     OR Details.ResidencyOption == ResidencyOptionRemote
   )
       </pre>
+
+      <p>
+        The profiles are created in the Curity instance that matches the environment’s <strong>region</strong>.
+        Access Studio then sets the tenant’s <code>status</code> to <code>CURITY_CONFIGURED</code>, which is one of the
+        conditions for sending the tenant to User Management (next section).
+      </p>
+    </section>
+
+    <section>
+      <h3>When Is a Tenant Sent to User Management?</h3>
+
+      <p>
+        An environment (an element of the <code>environment</code> array), along with its tenant, is returned to User
+        Management only if <strong>all</strong> of these are true:
+      </p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Required value</th>
+            <th>What it means</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>deploymentstampid</code></td>
+            <td>The deployment stamp of that User Management instance</td>
+            <td>The environment belongs to this User Management deployment</td>
+          </tr>
+          <tr>
+            <td><code>tenant.status</code></td>
+            <td><code>CURITY_CONFIGURED</code></td>
+            <td>Access Studio has finished setting up the tenant in Curity</td>
+          </tr>
+          <tr>
+            <td><code>tenant.lecstatus</code></td>
+            <td><code>ACTIVE</code></td>
+            <td>The tenant is active in LEC</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p class="note">
+        <strong>Region vs deployment stamp:</strong> <code>region</code> decides which Curity instance the profiles are
+        created in. <code>deploymentstampid</code> decides which User Management deployment receives the tenant.
+      </p>
+
+      <h4>How the Two Steps Fit Together</h4>
+      <pre>
+Tenant meets the profile creation conditions
+        ↓
+Access Studio creates the auth profile, token profile and database client
+(in the Curity instance for the environment's region)
+        ↓
+tenant.status = CURITY_CONFIGURED
+        ↓
+deploymentstampid matches AND tenant.lecstatus = ACTIVE
+        ↓
+Tenant is sent to User Management</pre>
+
+      <h4>Tenant Missing in User Management? Check in This Order</h4>
+      <ol>
+        <li><strong><code>tenant.status</code></strong> is not <code>CURITY_CONFIGURED</code>: the Curity setup hasn’t
+          run or has failed. Check the profile creation conditions above.</li>
+        <li><strong><code>tenant.lecstatus</code></strong> is not <code>ACTIVE</code>: the tenant isn’t active in LEC
+          yet.</li>
+        <li><strong><code>deploymentstampid</code></strong> doesn’t match: the environment belongs to a different User
+          Management deployment.</li>
+      </ol>
     </section>
 
     <section>
