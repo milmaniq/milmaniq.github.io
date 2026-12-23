@@ -555,6 +555,127 @@ func (s *Dao) GetUsersByTenantPage(ctx, tenantID, page, pageSize) { ... }
 </pre>
 
     <section>
+      <h3>Multitasking: Cooperative vs Preemptive</h3>
+      <p>
+        <strong>Multitasking</strong> means making progress on several tasks during the same period, by switching
+        between them. The two main types differ in <strong>who decides when to switch</strong>:
+      </p>
+      <ul>
+        <li><strong>Cooperative:</strong> the running task decides. It keeps going until it gives up control.</li>
+        <li><strong>Preemptive:</strong> a scheduler decides. It can pause a task at almost any point.</li>
+      </ul>
+      <p>
+        Think of a meeting. In a cooperative one, each person talks until they choose to pass the microphone. In a
+        preemptive one, a moderator can take the microphone away at any time.
+      </p>
+      <p class="note">
+        <strong>Multitasking isn’t the same as parallelism.</strong> Multitasking can happen on one CPU core by
+        switching quickly. Parallelism means tasks run at the same instant on different cores.
+      </p>
+
+      <h4>Cooperative Multitasking</h4>
+      <p>
+        Usually, an <strong>event loop</strong> runs many tasks on a single thread. When a task has to wait (e.g., for a
+        network response), it gives up control and the event loop runs another task. When the response arrives, the event
+        loop continues the first task from where it stopped.
+      </p>
+      <ul>
+        <li><strong>Python <code>asyncio</code>:</strong> tasks are written with <code>async</code>/<code>await</code>
+          and run on one event loop. A task can only be paused at an <code>await</code>.</li>
+        <li><strong>JavaScript <code>async</code>/<code>await</code>:</strong> works the same way, but the event loop is
+          built into the browser or Node.js, so you don’t start it yourself.</li>
+        <li><strong>Java Netty and Vert.x:</strong> frameworks built on event loops. Java itself has no
+          <code>async</code>/<code>await</code>.</li>
+      </ul>
+      <p><strong>Strengths:</strong> each task is cheap, so one thread can handle thousands of connections. Switches only
+        happen at known points, which makes shared data easier to reason about.</p>
+      <p><strong>Weakness:</strong> one task that doesn’t give up control blocks all the others. A long calculation or a
+        blocking call freezes the whole event loop.</p>
+
+      <h4>Preemptive Multitasking</h4>
+      <p>
+        A <strong>scheduler</strong> gives each task a short time slice, pauses it, and lets another one run. The tasks
+        don’t need to do anything for this to happen.
+      </p>
+      <ul>
+        <li><strong>Threads (multithreading):</strong> the operating system schedules them. Normal Java threads and
+          Python threads work this way. In standard Python, the GIL (Global Interpreter Lock) lets only one thread run
+          Python code at a time, so threads help with waiting but not with heavy calculations.</li>
+        <li><strong>Java <code>ExecutorService</code>:</strong> not a separate type of multitasking, but a way to manage
+          threads. You submit tasks, and it usually runs them on a pool of reusable threads, so you don’t create a new
+          thread for each task.</li>
+        <li><strong>Goroutines:</strong> the Go runtime schedules them on a small number of operating system threads.
+          They are much cheaper than threads and can run in parallel. They have been fully preemptive since Go 1.14.</li>
+      </ul>
+      <p><strong>Strengths:</strong> one busy task can’t block the others, you can write ordinary blocking code, and tasks
+        can use several CPU cores.</p>
+      <p><strong>Weakness:</strong> a task can be paused between any two steps, so shared data can be corrupted by
+        <strong>race conditions</strong>. You need locks, thread-safe classes or channels, and using locks carelessly can
+        cause <strong>deadlocks</strong>.</p>
+
+      <h4>In Between: Java Virtual Threads</h4>
+      <p>
+        Virtual threads (Java 21+) are lightweight threads managed by the JVM. You write normal blocking code, and the JVM
+        switches to another virtual thread when one has to wait. However, it currently doesn’t give them time slices, so
+        one that only calculates and never waits can hold on to its operating system thread. They can also run in
+        parallel, so shared data still needs protection.
+      </p>
+
+      <h4>Comparison</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>Aspect</th>
+            <th>Cooperative</th>
+            <th>Preemptive</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Who decides when to switch</td>
+            <td>The task itself</td>
+            <td>A scheduler (the operating system or the Go runtime)</td>
+          </tr>
+          <tr>
+            <td>Where a switch can happen</td>
+            <td>Only where the task gives up control (e.g., <code>await</code>)</td>
+            <td>At almost any point</td>
+          </tr>
+          <tr>
+            <td>A task that never pauses</td>
+            <td>Blocks every other task</td>
+            <td>Gets paused by the scheduler</td>
+          </tr>
+          <tr>
+            <td>Race conditions</td>
+            <td>Less likely, but possible if data changes during an <code>await</code></td>
+            <td>More likely, so shared data needs protection</td>
+          </tr>
+          <tr>
+            <td>Uses several CPU cores</td>
+            <td>Not with a single event loop</td>
+            <td>Usually yes (not Python threads, because of the GIL)</td>
+          </tr>
+          <tr>
+            <td>Best for</td>
+            <td>Many tasks that mostly wait</td>
+            <td>Heavy calculations, or code that blocks</td>
+          </tr>
+          <tr>
+            <td>Used by</td>
+            <td>Python <code>asyncio</code>, JavaScript <code>async</code>/<code>await</code>, Netty, Vert.x</td>
+            <td>Operating system threads, <code>ExecutorService</code> thread pools, goroutines</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p class="tip">
+        <strong>Simple way to remember:</strong> cooperative = the task <em>gives</em> control away. Preemptive = the
+        scheduler <em>takes</em> control away.
+      </p>
+    </section>
+
+    <section>
       <h3>Goroutines, WaitGroups & conc.WaitGroup</h3>
 
       <ul>
