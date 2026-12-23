@@ -456,19 +456,91 @@ func (s *QueryService) GetUserByEmail(ctx context.Context, tenantId common.Tenan
 }
 </pre>
 
-    <h3>Full In-Memory Load</h3>
+    <h3>Full In-Memory Load: Why <code>cursor.All()</code> Is a Trap for Large Datasets</h3>
     <p class="problem">❌ Problem</p>
-    <p>Loading all users into memory with <code>cursor.All</code>.</p>
-    <p class="problem">Why it’s bad</p>
-    <p>Memory blow-up, long DB connection hold, high latency, resource contention.</p>
-    <p class="fix">✅ Fix</p>
+    <p>Background jobs and data synchronizers often load every matching record into memory with
+      <code>cursor.All</code>:</p>
     <pre>
-// Option 1: Stream through cursor
-func (s *Dao) StreamUsersByTenant(ctx context.Context, tenantID common.TenantId, handle func(...)) error { ... }
+// ⚠️ The naive approach
+var users []User
+if err := cursor.All(ctx, &amp;users); err != nil {
+    return err
+}
+for _, user := range users {
+    processUser(user)
+}
+</pre>
+    <p>This is clean and works well for small result sets, but it causes production problems as the data grows.</p>
+    <p class="problem">Why it’s bad</p>
+    <ul>
+      <li><strong>Memory spikes and OOM kills (O(N) memory):</strong> every document is decoded into one slice. With
+        hundreds of thousands of records, this means large heap allocations, heavy garbage collection (GC) pressure, and
+        possibly the container being OOM-killed in Kubernetes.</li>
+      <li><strong>Slow start:</strong> record #1 is not processed until the last record has been fetched and decoded.
+      </li>
+      <li><strong>Wasted work on shutdown:</strong> if the context is cancelled while loading, <code>cursor.All</code>
+        returns an error and everything fetched so far is thrown away without being processed.</li>
+    </ul>
+    <p class="fix">✅ Fix — Option 1: Stream with <code>cursor.Next()</code></p>
+    <p>
+      MongoDB returns results in batches. By default the first batch holds up to 101 documents, and later batches are
+      limited only by size (16 MB). <code>cursor.Next(ctx)</code> walks through the current batch and fetches the next
+      one only when needed. Memory use therefore depends on the <strong>batch size</strong>, not on the total number of
+      records.
+    </p>
+    <pre>
+// ✅ The streaming approach
+opts := options.Find().SetBatchSize(100) // max documents per batch
+cursor, err := collection.Find(ctx, filter, opts)
+if err != nil {
+    return err
+}
+// Not ctx: if ctx is already cancelled, the server-side cursor may not get cleaned up
+defer cursor.Close(context.Background())
+
+for cursor.Next(ctx) {
+    // Next() may not notice cancellation while serving documents from the current batch
+    if ctx.Err() != nil {
+        return ctx.Err()
+    }
+
+    var user User // declared inside the loop so no fields carry over from the previous document
+    if err := cursor.Decode(&amp;user); err != nil {
+        return err
+    }
+
+    if err := processUser(user); err != nil {
+        log.Printf("failed to process user %s: %v", user.ID, err) // log and continue
+    }
+}
+
+// Next() returns false both at the end AND on error, so always check this
+if err := cursor.Err(); err != nil {
+    return err
+}
+</pre>
+    <p class="note">
+      <strong>Things to watch for:</strong>
+    </p>
+    <ul>
+      <li>Streaming only helps if you don’t keep the documents. Appending each <code>user</code> to a slice brings the
+        original problem back.</li>
+      <li>MongoDB closes a cursor that has been idle for 10 minutes by default. If processing one batch can take longer
+        than that, the next fetch fails with <code>CursorNotFound</code>. Use a smaller batch size.</li>
+      <li>Logging and continuing means the job can finish “successfully” with failed records. Count the failures and
+        report or retry them if every record matters.</li>
+    </ul>
+    <p class="fix">✅ Other options</p>
+    <pre>
 // Option 2: Pagination
 func (s *Dao) GetUsersByTenantPage(ctx, tenantID, page, pageSize) { ... }
-// Option 3: Use projection for needed fields only
+// Option 3: Use projection for needed fields only (can be combined with streaming)
 </pre>
+    <p class="tip">
+      <strong>Rule of thumb:</strong> <code>cursor.All()</code> is fine for a bounded query with a strict limit (e.g., a
+      page of 50). For a background worker, sync job or ETL pipeline that goes through a whole collection, stream with
+      <code>cursor.Next()</code>.
+    </p>
 
     <h3>Other Tips</h3>
     <p class="problem">❌ Problem</p>
@@ -1338,6 +1410,71 @@ Access Studio
     </section>
 
     <section>
+      <h3>Unit/Integration Tests (Go) vs BDD/E2E Tests (Cucumber Gherkin)</h3>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Aspect</th>
+            <th>Unit/Integration Test (Go)</th>
+            <th>BDD/E2E Test (Cucumber Gherkin)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Usage</td>
+            <td>Tests backend logic directly (domain, repositories, adapters)</td>
+            <td>Tests an end-to-end workflow through the API</td>
+          </tr>
+          <tr>
+            <td>Setup</td>
+            <td><strong>Unit:</strong> mocks, no containers<br>
+              <strong>Integration:</strong> starts real MongoDB + Curity containers</td>
+            <td>Uses a configured API client against a running environment</td>
+          </tr>
+          <tr>
+            <td>Assertions</td>
+            <td>Low-level: state changes in the DB, auth behaviour, error codes</td>
+            <td>High-level: HTTP status codes, token claims, response structure</td>
+          </tr>
+          <tr>
+            <td>Audience</td>
+            <td>Developers (code-level verification)</td>
+            <td>QA + Product (user journey verification)</td>
+          </tr>
+          <tr>
+            <td>When it fails</td>
+            <td>Usually points close to the broken code</td>
+            <td>Shows that a journey is broken, but the cause could be in any service or the environment</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p class="example">Example of a Gherkin scenario:</p>
+      <pre>
+Feature: User provisioning
+
+  Scenario: Admin creates a new user
+    Given I am authenticated as a tenant admin
+    When I create a user with email "jane@example.com"
+    Then the response status should be 201
+    And the response should contain the user's ID</pre>
+      <p>Each line is linked to a <em>step definition</em>, which is the code that calls the API and checks the result.
+      </p>
+
+      <p class="note">
+        <strong>BDD and E2E are not the same thing.</strong> BDD (Behaviour-Driven Development) is a way of describing
+        expected behaviour in plain language. E2E describes how much of the system a test covers. Gherkin can be used at
+        any test level; here it is used for E2E tests.
+      </p>
+
+      <p class="tip">
+        <strong>Rule of thumb:</strong> cover business rules and edge cases with many fast unit tests, use integration
+        tests for the database and Curity, and keep E2E tests for a small number of critical user journeys.
+      </p>
+    </section>
+
+    <section>
       <h3>Event Storming</h3>
 
       <p>
@@ -2000,6 +2137,110 @@ kubectl get pods -n user-management --cluster &lt;CLUSTER_NAME&gt;
         <li>Refreshed cluster credentials using <code>az aks get-credentials --overwrite-existing</code>.</li>
         <li><code>kubectl</code> started working again.</li>
       </ol>
+    </section>
+
+    <section>
+      <h3>504 Error Between Services: Blocked by a NetworkPolicy</h3>
+
+      <p class="problem">❌ Problem</p>
+      <p>
+        The Admin Studio backend got a <strong>504 Gateway Timeout</strong> when calling the Access Studio backend in
+        another namespace:
+      </p>
+      <pre>
+http://access-studio-server.access-studio-server.svc.cluster.local/api/v1/system/provision-to-snow</pre>
+
+      <p class="root-cause">🔎 Root Cause</p>
+      <p>
+        Access Studio has a <strong>NetworkPolicy</strong> that restricts incoming traffic. Once a pod is selected by an
+        ingress policy, only traffic that is explicitly allowed gets in. The <code>admin-studio-server</code> namespace
+        was not on the list, so its traffic was dropped.
+      </p>
+      <p>
+        Dropped packets usually get no reply, so the caller waits until it times out instead of failing immediately. A
+        proxy in the path (e.g., a service mesh sidecar) can then report that timeout as a 504.
+      </p>
+
+      <h4>How to Confirm It</h4>
+      <pre>
+# Which policies apply in the target namespace?
+kubectl get networkpolicy -n access-studio-server
+kubectl describe networkpolicy -n access-studio-server
+
+# Does the service have healthy pods behind it, and on which port?
+kubectl get endpointslices -n access-studio-server
+
+# Can the caller's namespace connect at all?
+kubectl run nettest -n admin-studio-server --rm -it --restart=Never \
+  --image=curlimages/curl -- \
+  curl -v -m 5 http://access-studio-server.access-studio-server.svc.cluster.local/</pre>
+      <p>
+        If the last command times out but the same call works from an allowed namespace, a NetworkPolicy is the likely
+        cause. Any HTTP response from the application itself, even a 404, means the network path is open and the problem
+        is elsewhere (e.g., a slow endpoint).
+      </p>
+
+      <p class="fix">✅ Fix</p>
+      <p>
+        Allow the <code>admin-studio-server</code> namespace in Access Studio’s Helm values. The last rule is the new
+        one:
+      </p>
+      <pre>
+networkPolicy:
+  enabled: true
+  ingress:
+    # Traffic from the APISIX gateway
+    - ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 3000
+        - protocol: TCP
+          port: 4143
+        - protocol: TCP
+          port: 9082
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: apisix
+    # Traffic from the monitoring namespace
+    - ports:
+        - protocol: TCP
+          port: 8080
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+    # Redis port, from pods in the same namespace only
+    - ports:
+        - protocol: TCP
+          port: 6379
+      from:
+        - podSelector: {}
+    # NEW: traffic from the Admin Studio backend
+    - ports:
+        - protocol: TCP
+          port: 9082
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: admin-studio-server</pre>
+
+      <p class="note"><strong>Things to remember:</strong></p>
+      <ul>
+        <li><strong>Use the pod’s port, not the Service’s port.</strong> The URL uses port 80 (the Service), but the
+          policy must allow the port the container listens on (<code>targetPort</code>), which is 9082 here.</li>
+        <li><strong><code>kubernetes.io/metadata.name</code></strong> is a label Kubernetes adds to every namespace
+          automatically, so you don’t have to label namespaces yourself.</li>
+        <li><strong>Check both sides.</strong> If the caller’s namespace has an <em>egress</em> policy, it must also
+          allow traffic to Access Studio.</li>
+        <li><strong>Service mesh:</strong> 4143 is the default inbound port of the Linkerd proxy. If both services are
+          meshed and calls still time out, that port may need to be allowed for the caller too.</li>
+        <li>This rule allows <strong>every pod</strong> in <code>admin-studio-server</code>. To allow only the backend,
+          add a <code>podSelector</code> to the same <code>from</code> entry as the <code>namespaceSelector</code>.</li>
+      </ul>
     </section>
 
     <section>
