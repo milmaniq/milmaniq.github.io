@@ -2598,14 +2598,26 @@ helm template test-cdc charts/nexus-auth \
 
     <section>
       <h3>Managed Identity (Azure)</h3>
-      <p>A Managed Identity is an Azure AD identity automatically managed by Azure. It removes the need for you to
-        manually create and rotate credentials.</p>
+      <p>A Managed Identity is an identity in Microsoft Entra ID (formerly Azure AD) that Azure creates and manages for
+        you. It removes the need for you to manually create and rotate credentials. Under the hood it is a special type
+        of <strong>service principal</strong> whose credentials you never see.</p>
+      <p><strong>Benefits:</strong></p>
       <ul>
-        <li><strong>System-assigned:</strong> An identity that’s tied to one resource (e.g., an AKS pod or VM). It’s
-          deleted automatically when the resource is deleted.</li>
+        <li>No client secret or certificate for you to store, so there is none to leak from your config</li>
+        <li>No credential rotation for you to do</li>
+        <li>Your app simply asks for a token through the Azure Identity SDK, which also caches and refreshes it</li>
+      </ul>
+      <p><strong>Types:</strong></p>
+      <ul>
+        <li><strong>System-assigned:</strong> An identity that’s tied to one Azure resource (e.g., a VM or an App
+          Service). It’s deleted automatically when the resource is deleted.</li>
         <li><strong>User-assigned:</strong> A reusable identity created as a standalone resource. Multiple resources
           (e.g., AKS pods, Functions, etc.) can share it.</li>
       </ul>
+      <p>On AKS, pods normally use a managed identity through <strong>Microsoft Entra Workload ID</strong> (Workload
+        Identity), which replaced the deprecated pod-managed identity. A pod is not an Azure resource, so it cannot have
+        a system-assigned identity; Workload Identity needs a <strong>user-assigned</strong> managed identity (or an app
+        registration).</p>
 
       <h3>Steps to Configure Managed Identity for AKS</h3>
       <ol>
@@ -2642,8 +2654,8 @@ az keyvault set-policy \
           <p>Get your AKS OIDC issuer URL:</p>
           <pre>
 az aks show \
-  --name <your-aks-cluster-name> \
-  --resource-group <your-resource-group> \
+  --name &lt;your-aks-cluster-name&gt; \
+  --resource-group &lt;your-resource-group&gt; \
   --query "oidcIssuerProfile.issuerUrl" \
   -o tsv</pre>
           <p>Then create a federated credential for your app’s service account:</p>
@@ -2653,10 +2665,12 @@ az identity federated-credential create \
   --identity-name my-app-identity \
   --resource-group &lt;resource-group&gt; \
   --issuer &lt;aks-oidc-issuer-url&gt; \
-  --subject system:serviceaccount:&lt;namespace&gt;:&lt;serviceaccount-name&gt;</pre>
-          <p>By creating a federated credential, it means, If a pod running in namespace <namespace> with service
-              account <serviceaccount-name> presents a token from that OIDC issuer, Azure will issue an access token for
-                the Managed Identity <code>my-app-identity</code></p>
+  --subject system:serviceaccount:&lt;namespace&gt;:&lt;serviceaccount-name&gt; \
+  --audiences api://AzureADTokenExchange</pre>
+          <p>By creating a federated credential, it means: if a pod running in namespace
+            <code>&lt;namespace&gt;</code> with service account <code>&lt;serviceaccount-name&gt;</code> presents a
+            token from that OIDC issuer, Entra ID will issue an access token for the Managed Identity
+            <code>my-app-identity</code>.</p>
         </li>
         <li>
           <strong>Annotate Kubernetes Service Account:</strong>
@@ -2669,14 +2683,22 @@ metadata:
   namespace: default
   annotations:
     azure.workload.identity/client-id: "&lt;clientId-of-managed-identity&gt;"</pre>
-          <p>Then in your Deployment:</p>
+          <p>Then in your Deployment, use that service account and add the
+            <code>azure.workload.identity/use: "true"</code> label to the <strong>pod template</strong>:</p>
           <pre>
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: my-app
 spec:
+  selector:
+    matchLabels:
+      app: my-app
   template:
+    metadata:
+      labels:
+        app: my-app
+        azure.workload.identity/use: "true"   # required, otherwise nothing is injected
     spec:
       serviceAccountName: my-app-sa
       containers:
@@ -2721,9 +2743,323 @@ func main() {
             Is the token signed by a trusted issuer?
             Does the “sub” match any configured federated credential?
             If yes, Azure AD returns an Azure Access Token — representing the Managed Identity (my-app-identity).
-            Now your pod can call any Azure resource as if it were that managed identity.</p>
+            Now your pod can call any Azure resource that the managed identity has been granted access to.</p>
         </li>
       </ol>
+    </section>
+
+    <section>
+      <h3>Service-to-Service Calls Using Managed Identity (AKS Workload Identity)</h3>
+      <p>
+        The previous section used a managed identity to reach an Azure resource (Key Vault). The same identity can also
+        be used to call <strong>your own APIs</strong>. In this example, <code>user-management</code> (the caller) calls
+        <code>Access Studio</code> (the API).
+      </p>
+
+      <p class="example">Helm values for the caller’s service account:</p>
+      <pre>
+serviceAccount:
+  name: end-user-svc    # Kubernetes Service Account
+  annotations:
+    # Client ID of the user-assigned managed identity
+    azure.workload.identity/client-id: "&lt;managed-identity-client-id&gt;"
+    # Entra tenant the managed identity belongs to
+    # (optional: defaults to the tenant configured in the cluster's webhook)
+    azure.workload.identity/tenant-id: "&lt;tenant-id&gt;"</pre>
+      <p>Neither ID is a secret. They only say <em>which</em> identity to use; they do not prove anything.</p>
+
+      <h4>Prerequisite: Access Studio must be registered in Entra ID</h4>
+      <p>
+        A token is always issued <em>for</em> a specific API. Access Studio therefore needs its own app registration
+        with an Application ID URI (e.g., <code>api://&lt;access-studio-client-id&gt;</code>), and should define
+        <strong>app roles</strong> (e.g., <code>Policies.Read</code>) that can be assigned to callers.
+      </p>
+
+      <h4>Step 1 — Trust is configured (one-time setup)</h4>
+      <pre>
+K8s Service Account   (system:serviceaccount:user-management:end-user-svc)
+        ↓
+Federated Credential  (trust rule stored on the managed identity)
+        ↓
+Managed Identity in Entra ID</pre>
+      <p>Two separate things link the service account to the managed identity, and both are needed:</p>
+      <ul>
+        <li><strong>The annotation</strong> tells the pod which managed identity to ask for. It grants no access.</li>
+        <li><strong>The federated credential</strong> makes Entra ID trust that service account. Without it, the token
+          exchange is rejected.</li>
+      </ul>
+
+      <h4>Step 2 — AKS injects a federated token into the pod</h4>
+      <p>
+        For pods labelled <code>azure.workload.identity/use: "true"</code>, the Workload Identity webhook mounts a
+        short-lived service account token and sets these environment variables:
+      </p>
+      <pre>
+AZURE_CLIENT_ID=&lt;managed-identity-client-id&gt;
+AZURE_TENANT_ID=&lt;tenant-id&gt;
+AZURE_AUTHORITY_HOST=https://login.microsoftonline.com/
+AZURE_FEDERATED_TOKEN_FILE=/var/run/secrets/azure/tokens/azure-identity-token</pre>
+      <p class="note">
+        <strong>Do not confuse this with the default token</strong> at
+        <code>/var/run/secrets/kubernetes.io/serviceaccount/token</code>. That one is meant for the Kubernetes API
+        server. The Workload Identity token has the audience <code>api://AzureADTokenExchange</code>, which is what the
+        federated credential expects. The kubelet refreshes the file before it expires.
+      </p>
+
+      <h4>Step 3 — user-management exchanges it for an Entra access token</h4>
+      <p>The app asks the Azure Identity SDK for a token, using Access Studio as the scope:</p>
+      <pre>
+// azidentity: github.com/Azure/azure-sdk-for-go/sdk/azidentity
+// policy:     github.com/Azure/azure-sdk-for-go/sdk/azcore/policy
+cred, err := azidentity.NewDefaultAzureCredential(nil)
+if err != nil {
+    return err
+}
+
+token, err := cred.GetToken(ctx, policy.TokenRequestOptions{
+    Scopes: []string{"api://&lt;access-studio-client-id&gt;/.default"},
+})
+if err != nil {
+    return err
+}
+
+req.Header.Set("Authorization", "Bearer "+token.Token)</pre>
+      <p>
+        The SDK sends the Kubernetes token to Entra ID as a <em>client assertion</em>, in place of a client secret.
+        Entra ID verifies its signature using the public keys published by the cluster’s OIDC issuer, then compares its
+        claims with the federated credential:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Token claim</th>
+            <th>Must match</th>
+            <th>What it proves</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>iss</code></td>
+            <td>The AKS cluster’s OIDC issuer URL</td>
+            <td>It came from the trusted cluster</td>
+          </tr>
+          <tr>
+            <td><code>sub</code></td>
+            <td><code>system:serviceaccount:user-management:end-user-svc</code></td>
+            <td>It belongs to the right namespace and service account</td>
+          </tr>
+          <tr>
+            <td><code>aud</code></td>
+            <td><code>api://AzureADTokenExchange</code></td>
+            <td>It was meant for this exchange</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>If everything matches, Entra ID returns an access token that represents the managed identity.</p>
+
+      <h4>Step 4 — user-management calls Access Studio</h4>
+      <p>
+        It sends the <strong>Entra access token</strong> in the <code>Authorization: Bearer</code> header. The
+        Kubernetes token is never sent to Access Studio.
+      </p>
+
+      <h4>Step 5 — Access Studio validates the token</h4>
+      <ul>
+        <li><strong>Signature:</strong> verified with Entra ID’s public keys, fetched from the JWKS URL and cached. Only
+          accept the algorithm you expect (RS256) rather than trusting whatever the token header says.</li>
+        <li><strong>Issuer (<code>iss</code>):</strong> must be your Entra tenant.</li>
+        <li><strong>Audience (<code>aud</code>):</strong> must be Access Studio.</li>
+        <li><strong>Expiry (<code>exp</code>) and not-before (<code>nbf</code>):</strong> allow a small clock skew,
+          e.g., a few minutes at most.</li>
+      </ul>
+      <p>See <em>JWT Validation using JWKS</em> further below for the full validation flow.</p>
+
+      <h4>Step 6 — Access Studio authorizes the caller</h4>
+      <p>
+        A valid token only proves <strong>who</strong> is calling (authentication). Access Studio must still check
+        <strong>what</strong> the caller may do, normally by requiring an app role in the <code>roles</code> claim.
+      </p>
+      <p class="note">
+        <strong>Why this matters:</strong> by default, any application in the same tenant can obtain a token for your
+        API, even with no role assigned. That token has a valid signature, issuer, audience and expiry, but no
+        <code>roles</code> claim. If Access Studio skips the role check, every app in the tenant gets in. You can also
+        turn on <em>Assignment required</em> on the API’s enterprise application so that Entra ID refuses to issue
+        tokens to unassigned apps.
+      </p>
+      <p class="example">Assign an app role to the managed identity through Microsoft Graph:</p>
+      <pre>
+az rest --method POST \
+  --uri "https://graph.microsoft.com/v1.0/servicePrincipals/&lt;managed-identity-object-id&gt;/appRoleAssignments" \
+  --body '{
+    "principalId": "&lt;managed-identity-object-id&gt;",
+    "resourceId": "&lt;access-studio-service-principal-object-id&gt;",
+    "appRoleId": "&lt;app-role-id&gt;"
+  }'</pre>
+      <p>These are <strong>object IDs</strong> of the service principals, not client IDs.</p>
+
+      <h4>End-to-End Flow</h4>
+      <pre>
+user-management pod                    Entra ID                     Access Studio
+        |                                  |                              |
+        |-- K8s token (client assertion) -&gt;|                              |
+        |                                  | check iss, sub, aud          |
+        |&lt;-------- access token -----------|                              |
+        |                                                                 |
+        |------------- Authorization: Bearer &lt;access token&gt; -------------&gt;|
+        |                                                                 | validate token
+        |                                                                 | check roles
+        |&lt;--------------------------- response ----------------------------|</pre>
+    </section>
+
+    <section>
+      <h3>Service-to-Service Calls Using a Service Principal and Client Secret</h3>
+      <p>
+        This is the traditional approach, using the OAuth2 <code>client_credentials</code> flow. In this example,
+        <code>Access Studio</code> is the caller and <code>Tenant Management</code> is the API.
+      </p>
+
+      <h4>App Registration vs Service Principal</h4>
+      <ul>
+        <li><strong>App registration:</strong> the global definition of the application (client ID, credentials, app
+          roles it exposes).</li>
+        <li><strong>Service principal:</strong> the instance of that application in a specific tenant. This is the
+          identity that gets roles and permissions. The portal lists it under <em>Enterprise applications</em>.</li>
+      </ul>
+
+      <h4>Step 1 — An app registration exists in Entra ID</h4>
+      <pre>
+App Registration
+    Name:      access-studio
+    Client ID: abc123        # shortened for readability; real client IDs are GUIDs</pre>
+      <p>Tenant Management also needs its own app registration, because it is the API the token is issued for.</p>
+
+      <h4>Step 2 — Access Studio is given its credentials</h4>
+      <pre>
+CLIENT_ID=abc123             # same client ID as the app registration, not a secret
+CLIENT_SECRET=xyz789         # secret: keep it in Key Vault, never in Git
+TENANT_ID=111222             # not a secret</pre>
+
+      <h4>Step 3 — Access Studio requests a token from Entra ID</h4>
+      <pre>
+POST https://login.microsoftonline.com/&lt;tenant-id&gt;/oauth2/v2.0/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials
+&amp;client_id=abc123
+&amp;client_secret=xyz789
+&amp;scope=api://&lt;tenant-management-client-id&gt;/.default</pre>
+      <p>The <code>scope</code> names the API being called (Tenant Management), not the caller.</p>
+
+      <h4>Step 4 — Access Studio calls Tenant Management</h4>
+      <p>It sends the access token in the <code>Authorization: Bearer</code> header. The client secret only ever goes to
+        Entra ID.</p>
+
+      <h4>Step 5 — Tenant Management validates the token and authorizes the caller</h4>
+      <p>The checks are the same as in the managed identity flow. A decoded v1.0 token may contain:</p>
+      <pre>
+{
+  "iss": "https://sts.windows.net/&lt;tenant-id&gt;/",
+  "aud": "api://&lt;tenant-management-client-id&gt;",
+  "appid": "abc123",
+  "app_displayname": "access-studio",
+  "oid": "&lt;service-principal-object-id&gt;",
+  "tid": "&lt;tenant-id&gt;",
+  "roles": ["Tenants.Read"],
+  "ver": "1.0"
+}</pre>
+      <p>The claims depend on the token version, which is set by the <strong>API’s</strong> app registration
+        (<code>requestedAccessTokenVersion</code>), not by the endpoint the caller used:</p>
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>v1.0 token</th>
+            <th>v2.0 token</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Caller’s client ID</td>
+            <td><code>appid</code></td>
+            <td><code>azp</code></td>
+          </tr>
+          <tr>
+            <td>Issuer</td>
+            <td><code>https://sts.windows.net/&lt;tenant-id&gt;/</code></td>
+            <td><code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code></td>
+          </tr>
+          <tr>
+            <td>Audience</td>
+            <td>The API’s Application ID URI or client ID</td>
+            <td>The API’s client ID</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note">
+        Identify the caller by <code>appid</code>/<code>azp</code> or <code>oid</code>, never by display name. Display
+        names are not unique and can be changed.
+      </p>
+
+      <h4>Problems with Client Secrets</h4>
+      <ul>
+        <li>Secrets expire, and calls start failing if nobody renews them in time</li>
+        <li>Rotation has to be done manually or automated by you</li>
+        <li>The secret has to be stored somewhere safe (e.g., Key Vault), and access to that store must itself be
+          secured</li>
+        <li>A leaked secret can be used from anywhere until it expires or is removed, unless extra controls such as
+          Conditional Access restrict it</li>
+      </ul>
+      <p>
+        These are problems with the <strong>client secret</strong>, not with service principals as such. A service
+        principal can also use a certificate, or a federated credential, which needs no stored secret at all.
+      </p>
+
+      <h4>Managed Identity vs Service Principal with a Secret</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>Aspect</th>
+            <th>Managed Identity (Workload Identity)</th>
+            <th>Service Principal + Client Secret</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>How the caller proves itself</td>
+            <td>Short-lived Kubernetes token</td>
+            <td>Long-lived client secret</td>
+          </tr>
+          <tr>
+            <td>Secret to store</td>
+            <td>None</td>
+            <td>Yes</td>
+          </tr>
+          <tr>
+            <td>Rotation</td>
+            <td>Automatic</td>
+            <td>Your responsibility</td>
+          </tr>
+          <tr>
+            <td>If the credential leaks</td>
+            <td>The Kubernetes token is usable only until it expires</td>
+            <td>Usable until the secret expires or is removed</td>
+          </tr>
+          <tr>
+            <td>What the API receives</td>
+            <td>Entra access token</td>
+            <td>Entra access token (validated the same way)</td>
+          </tr>
+          <tr>
+            <td>Best for</td>
+            <td>Workloads running on Azure, including AKS</td>
+            <td>Workloads that support neither managed identity nor federation</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="tip">
+        <strong>Rule of thumb:</strong> on Azure, use a managed identity. Outside Azure (e.g., GitHub Actions or another
+        cloud), prefer a federated credential. Use a client secret only when neither is possible.
+      </p>
     </section>
 
     <section>
