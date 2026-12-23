@@ -2061,6 +2061,124 @@ Azure Subscription
     </section>
 
     <section>
+      <h3>What Is kubeconfig?</h3>
+      <p>
+        Think of <strong>kubeconfig</strong> as your local address book for Kubernetes clusters, with connection
+        instructions for each one. It tells tools such as <code>kubectl</code>, K9s and Lens:
+      </p>
+      <ul>
+        <li>Which clusters exist and where their Kubernetes API servers are</li>
+        <li>How to authenticate to them</li>
+        <li>Which cluster to use right now (the current context)</li>
+      </ul>
+
+      <h4>Where It Is Stored</h4>
+      <pre>
+Windows:      C:\Users\&lt;username&gt;\.kube\config
+Linux / WSL:  ~/.kube/config</pre>
+      <p>To use a different file, set the <code>KUBECONFIG</code> environment variable or pass
+        <code>--kubeconfig</code>.</p>
+      <p class="note">
+        <strong>Windows and WSL have separate kubeconfig files.</strong> If you add a cluster from WSL, tools running in
+        WSL can see it, but Lens running on Windows won’t find it in its default location. Add the WSL kubeconfig to
+        Lens, or run the command on Windows as well.
+      </p>
+
+      <h4>What Is Inside</h4>
+      <pre>
+apiVersion: v1
+kind: Config
+clusters:                       # WHERE to connect
+  - name: my-cluster
+    cluster:
+      server: https://&lt;api-server-address&gt;:443
+      certificate-authority-data: &lt;base64-ca-certificate&gt;
+users:                          # HOW to authenticate
+  - name: my-user
+    user:
+      token: &lt;token&gt;            # or a client certificate, or a login plugin
+contexts:                       # cluster + user (+ optional default namespace)
+  - name: my-context
+    context:
+      cluster: my-cluster
+      user: my-user
+      namespace: user-management
+current-context: my-context     # the one used by default</pre>
+      <p>A <strong>context</strong> links a cluster to a user. Switching clusters means switching context.</p>
+
+      <h4>Example 1 — MicroK8s Running on a VM</h4>
+      <p>Run this on the VM. It prints the kubeconfig YAML for that MicroK8s cluster:</p>
+      <pre>
+microk8s config</pre>
+      <pre>
+VM
+ ↓
+microk8s config
+ ↓
+Copy the kubeconfig YAML
+ ↓
+Add it to Lens
+ ↓
+Lens connects to the Kubernetes API server</pre>
+      <p>
+        Lens isn’t magically connecting to the VM. It reads the kubeconfig and uses it to connect to the cluster’s API
+        server. The <code>server</code> address (port 16443 by default on MicroK8s) must therefore be reachable from the
+        machine where Lens runs.
+      </p>
+
+      <h4>Example 2 — Azure Kubernetes Service (AKS)</h4>
+      <pre>
+az login
+az aks get-credentials \
+  --resource-group &lt;RG_NAME&gt; \
+  --name &lt;CLUSTER_NAME&gt;</pre>
+      <p>
+        This looks different from MicroK8s, but the idea is the same. The command gets the cluster’s connection details
+        from Azure, <strong>merges</strong> them into your local kubeconfig, and makes that cluster the current context.
+      </p>
+      <pre>
+AKS cluster
+ ↓
+az aks get-credentials
+ ↓
+Cluster added to ~/.kube/config
+ ↓
+kubectl / K9s / Lens reads kubeconfig
+ ↓
+Connects to the AKS API server</pre>
+      <p>This is why the cluster shows up in K9s after you run the command.</p>
+      <p class="note">
+        <strong>Being in kubeconfig doesn’t guarantee access.</strong> On clusters that use Entra ID login, kubeconfig
+        usually holds instructions to run the <code>kubelogin</code> plugin rather than a ready-made credential. You
+        still need <code>kubelogin</code> installed, a valid login, permission on the cluster, and network access to its
+        API server (e.g., a VPN for a private cluster).
+      </p>
+
+      <h4>Useful Commands</h4>
+      <pre>
+kubectl config get-contexts                # list all contexts (* marks the current one)
+kubectl config current-context             # show the current context
+kubectl config use-context &lt;CONTEXT_NAME&gt;  # switch to another cluster
+kubectl config set-context --current --namespace=user-management   # set the default namespace
+kubectl config view --minify               # show only the current context's config</pre>
+
+      <p class="problem">⚠️ Treat kubeconfig like a password</p>
+      <p>
+        It can contain working credentials, and the output of <code>microk8s config</code> gives admin access to the
+        cluster. Don’t commit it to Git or paste it into chats. Also check the current context before running commands
+        that change or delete things, so you don’t run them on the wrong cluster.
+      </p>
+
+      <p class="tip"><strong>Simple way to remember:</strong> kubeconfig = instructions for connecting to Kubernetes
+        clusters.</p>
+      <pre>
+MicroK8s:  microk8s config         → prints kubeconfig           → you copy it to Lens
+AKS:       az aks get-credentials  → gets kubeconfig from Azure  → merges it locally
+
+Then:      kubectl / K9s / Lens    → reads kubeconfig            → connects to the cluster</pre>
+    </section>
+
+    <section>
       <h3>Fixing "kubectl Unauthorized" Errors in AKS</h3>
 
       <p class="problem">❌ Problem</p>
