@@ -753,10 +753,183 @@ var x, name = 1000, "ten" // multiple inferred types in one line
             <li><code>pointer</code>, <code>slice</code>, <code>map</code> -> <code>nil</code></li>
         </ul>
 
+        <h4 id="cmp-or"><code>cmp.Or</code> — use a default when a value is empty (Go 1.22 or newer)</h4>
+        <p>Returns the first value that isn't the zero value. If all of them are, it returns the zero value.</p>
+        <pre><code>import "cmp"
+
+port := cmp.Or(os.Getenv("PORT"), "8080") // "8080" if PORT is empty or not set
+
+name := cmp.Or(nickname, fullName, "guest") // the first one that isn't ""
+</code></pre>
+        <p>The first line replaces this:</p>
+        <pre><code>port := os.Getenv("PORT")
+if port == "" {
+    port = "8080"
+}
+</code></pre>
+        <p>It is also handy for <a href="#sorting">sorting by more than one field</a>.</p>
+        <p><strong>Watch out for</strong></p>
+        <ul>
+            <li><strong>Zero may be a real value:</strong> <code>cmp.Or(retries, 3)</code> gives <code>3</code> even if
+                someone set <code>retries</code> to <code>0</code> on purpose. The same goes for <code>false</code> and
+                <code>""</code>.</li>
+            <li><strong>Every argument is evaluated:</strong> in <code>cmp.Or(name, loadName())</code>,
+                <code>loadName()</code> runs even when <code>name</code> has a value. Use an <code>if</code> when the
+                default is slow to get or has side effects.</li>
+            <li><strong>All values must have the same type</strong>, and it must work with <code>==</code>. Slices and
+                maps don't, so they can't be used.</li>
+        </ul>
+
+        <h3 id="sorting">Sorting slices (Go 1.21 or newer)</h3>
+        <p><strong>Numbers and strings:</strong> use <code>slices.Sort</code>. It changes the slice itself.</p>
+        <pre><code>nums := []int{3, 1, 2}
+slices.Sort(nums) // [1 2 3]
+</code></pre>
+        <p>
+            <strong>Structs:</strong> Go doesn't know how to order them, so you pass <code>slices.SortFunc</code> a
+            function that compares two items:
+        </p>
+        <pre><code>type Player struct {
+    Name  string
+    Score int
+}
+
+slices.SortFunc(players, func(a, b Player) int {
+    return cmp.Compare(a.Score, b.Score) // lowest first
+})
+</code></pre>
+        <p>
+            The function returns a negative number if <code>a</code> comes first, a positive number if <code>b</code>
+            comes first, and <code>0</code> if they are equal. <code>cmp.Compare(x, y)</code> gives this number for you:
+            <code>-1</code> if <code>x</code> is smaller, <code>0</code> if equal, <code>1</code> if <code>x</code> is
+            larger.
+        </p>
+        <table class="table" style="max-width:800px;">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Order</th>
+                    <th>If <code>a</code> is 10 and <code>b</code> is 50</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>cmp.Compare(a.Score, b.Score)</code></td>
+                    <td>Lowest first: 1, 2, 3</td>
+                    <td><code>-1</code>, so <code>a</code> (10) comes first</td>
+                </tr>
+                <tr>
+                    <td><code>cmp.Compare(b.Score, a.Score)</code></td>
+                    <td>Highest first: 3, 2, 1</td>
+                    <td><code>1</code>, so <code>b</code> (50) comes first</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <p>
+            <strong>More than one field:</strong> <code>cmp.Or</code> returns the first result that isn't <code>0</code>,
+            so the next field is used only when the previous one is equal:
+        </p>
+        <pre><code>slices.SortFunc(players, func(a, b Player) int {
+    return cmp.Or(
+        cmp.Compare(b.Score, a.Score), // highest score first
+        cmp.Compare(a.Name, b.Name),   // if equal, by name
+    )
+})
+</code></pre>
+
+        <p><strong><code>SortFunc</code> or <code>SortStableFunc</code>?</strong> They differ only when items are equal:</p>
+        <ul>
+            <li><strong><code>SortFunc</code></strong> - equal items may end up in any order. Usually faster.</li>
+            <li><strong><code>SortStableFunc</code></strong> - equal items keep their original order. Sorting
+                <code>Ann 50, Bob 80, Cat 50</code> by highest score always gives <code>Bob, Ann, Cat</code>.</li>
+        </ul>
+
+        <p><strong>Common mistakes</strong></p>
+        <ul>
+            <li><strong>Returning <code>true</code> or <code>false</code>:</strong> the function must return an
+                <code>int</code>. The older <code>sort.Slice</code> uses a <code>bool</code>.</li>
+            <li><strong>Expecting a new slice:</strong> the original is changed. To keep it, sort a copy made with
+                <code>slices.Clone</code>.</li>
+        </ul>
+        <div class="tip">
+            <p>
+                <strong>To remember:</strong> <code>a, b</code> is lowest first. <code>b, a</code> is highest first.
+                "Stable" keeps equal items in their original order.
+            </p>
+        </div>
+
         <h3>Reading user input</h3>
         <pre><code>var amount float64
 fmt.Print("Investment Amount: ")
 fmt.Scan(&amp;amount) // & passes a pointer so Scan can write into 'amount'
+</code></pre>
+
+        <h4 id="db-scan"><code>Scan</code> with a database</h4>
+        <p>
+            <code>database/sql</code> has its own <code>Scan</code>. The idea is the same: you pass pointers, and it fills
+            in your variables. Here the values come from a database row instead of the keyboard.
+        </p>
+        <pre><code>var n int
+err := db.QueryRow(
+    `SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name = 'options'`,
+).Scan(&amp;n)
+if err != nil {
+    return err
+}
+// n is 1 if the jobs table has an "options" column, otherwise 0
+</code></pre>
+        <ul>
+            <li><strong><code>QueryRow</code></strong> runs a query that should return one row.</li>
+            <li><strong><code>Scan(&amp;n)</code></strong> copies the value from that row into <code>n</code>.</li>
+            <li><strong><code>pragma_table_info('jobs')</code></strong> is specific to SQLite. It lists the columns of the
+                <code>jobs</code> table, one per row, so the query counts the columns named <code>options</code>.</li>
+        </ul>
+        <p>
+            This check is useful before adding a column, because SQLite has no <code>ADD COLUMN IF NOT EXISTS</code>:
+        </p>
+        <pre><code>if n == 0 {
+    _, err = db.Exec(`ALTER TABLE jobs ADD COLUMN options TEXT`)
+}
+</code></pre>
+        <p>If the <code>jobs</code> table itself doesn't exist, <code>n</code> is also 0, so create the table first.</p>
+
+        <p><strong>Reading several columns:</strong> pass one pointer per column, in the same order as in the
+            <code>SELECT</code>:</p>
+        <pre><code>var name, status string
+err := db.QueryRow(`SELECT name, status FROM jobs WHERE id = ?`, id).Scan(&amp;name, &amp;status)
+if errors.Is(err, sql.ErrNoRows) {
+    // there is no job with this id
+}
+</code></pre>
+        <p><strong>Good to know</strong></p>
+        <ul>
+            <li><strong>Always check the error from <code>Scan</code>.</strong> <code>QueryRow</code> doesn't return one,
+                so even a mistake in the SQL shows up only here. If you ignore it, <code>n</code> stays 0 and looks like a
+                real answer.</li>
+            <li><strong>No matching row</strong> gives <code>sql.ErrNoRows</code>. <code>COUNT(*)</code> always returns a
+                row, so it doesn't happen in the first example.</li>
+            <li><strong><code>NULL</code> doesn't fit in a <code>string</code> or <code>int</code></strong>, so
+                <code>Scan</code> returns an error. Use a pointer variable (<code>var status *string</code>, which becomes
+                <code>nil</code>) or <code>sql.NullString</code>.</li>
+            <li><strong>Pass values with <code>?</code></strong> instead of joining them into the SQL text. This prevents
+                SQL injection. Some databases use a different placeholder, such as <code>$1</code> in PostgreSQL.</li>
+        </ul>
+        <p><strong>Reading many rows:</strong> use <code>Query</code> and call <code>Scan</code> once per row:</p>
+        <pre><code>rows, err := db.Query(`SELECT name FROM jobs`)
+if err != nil {
+    return err
+}
+defer rows.Close()
+
+for rows.Next() {
+    var name string
+    if err := rows.Scan(&amp;name); err != nil {
+        return err
+    }
+    fmt.Println(name)
+}
+return rows.Err() // did the loop stop because of an error?
 </code></pre>
 
         <h3>Formatted output</h3>
@@ -764,6 +937,23 @@ fmt.Scan(&amp;amount) // & passes a pointer so Scan can write into 'amount'
 fmt.Printf("%s is %d years old\n", n, a) // Alice is 25 years old
 msg := fmt.Sprintf("%s is %d", n, a)     // returns formatted string
 </code></pre>
+
+        <h4 id="fprintf"><code>Printf</code> or <code>Fprintf</code>?</h4>
+        <p>Both format text in the same way. The difference is where the text goes:</p>
+        <ul>
+            <li><strong><code>Printf</code></strong> always writes to standard output, which is normally the terminal.</li>
+            <li><strong><code>Fprintf</code></strong> writes to the place you give it as the first argument.</li>
+        </ul>
+        <pre><code>fmt.Printf("Hello %s\n", name)              // standard output
+fmt.Fprintf(os.Stderr, "failed: %v\n", err) // error output
+fmt.Fprintf(file, "Hello %s\n", name)       // a file
+fmt.Fprintf(w, "Hello %s\n", name)          // an HTTP response (w is the http.ResponseWriter)
+</code></pre>
+        <p>
+            The first argument can be anything that implements <code>io.Writer</code>, meaning it has a
+            <code>Write</code> method. <code>fmt.Printf(...)</code> is the same as
+            <code>fmt.Fprintf(os.Stdout, ...)</code>. Neither adds a new line, so write <code>\n</code> yourself.
+        </p>
 
         <h3>Variable scopes</h3>
         <ul>
@@ -915,14 +1105,132 @@ sli := []int{1, 2, 3}  // type []int
             Internally a slice is backed by an array; when you append past its capacity, Go allocates a new (larger)
             array and copies into it.
         </p>
-        <p>
-            A nil slice is often fine to read from (<code>len</code> is 0, <code>range</code> does nothing).
-            <code>append</code> always returns a slice — always assign the return value. When
-            <code>len == cap</code>, <code>append</code> may allocate a larger backing array and return a
-            slice pointing at it:
-        </p>
-        <pre><code>result := append(result, x)
+
+        <h4 id="append">Appending to slices</h4>
+        <pre><code>var nums []int               // a nil slice: no need to create it first
+
+nums = append(nums, 1)       // add one value
+nums = append(nums, 2, 3)    // add several values
+
+more := []int{4, 5}
+nums = append(nums, more...) // add all values of another slice
+
+fmt.Println(nums) // [1 2 3 4 5]
 </code></pre>
+        <ul>
+            <li><strong>Always assign the result back.</strong> <code>append</code> returns the updated slice; it doesn't
+                change the length of the one you passed in.</li>
+            <li><strong>A nil slice works.</strong> You can append to it, its <code>len</code> is 0, and
+                <code>range</code> does nothing.</li>
+        </ul>
+
+        <p><strong>Length and capacity</strong></p>
+        <p>
+            <code>len</code> is how many values the slice has. <code>cap</code> is how many fit in its array before Go
+            needs a bigger one.
+        </p>
+        <ul>
+            <li><strong>If there is room</strong>, <code>append</code> writes into the same array.</li>
+            <li><strong>If it is full</strong>, <code>append</code> creates a bigger array, copies everything into it and
+                returns a slice that uses the new array.</li>
+        </ul>
+        <p>If you know roughly how many values are coming, set the capacity first to avoid the repeated copying:</p>
+        <pre><code>names := make([]string, 0, len(users)) // length 0, room for all users
+for _, u := range users {
+    names = append(names, u.Name)
+}
+</code></pre>
+
+        <p><strong>Common mistakes</strong></p>
+        <ul>
+            <li><strong>Setting the length instead of the capacity:</strong> <code>make([]int, 3)</code> already holds
+                three zeros, so appending <code>1</code> gives <code>[0 0 0 1]</code>. Use
+                <code>make([]int, 0, 3)</code>.</li>
+            <li><strong>Appending inside a function and not returning the slice:</strong> the caller's slice keeps its
+                old length, so the new values seem to be missing. Return the slice and assign it.</li>
+            <li><strong>Appending from several goroutines:</strong> this is a data race and values can get lost. Protect
+                it with a <code>sync.Mutex</code>.</li>
+            <li><strong>Appending to part of another slice:</strong> both share the same array, so this can overwrite the
+                original. See <a href="#slicing">Slicing and capacity</a> below.</li>
+        </ul>
+
+        <h4 id="slicing">Slicing and capacity</h4>
+        <p>
+            A slice is a view into an array. When you take part of a slice, the new slice shares the same array, and its
+            capacity runs from its start to the end of that array:
+        </p>
+        <pre><code>a := []int{1, 2, 3, 4}
+b := a[:2]
+
+fmt.Println(b, len(b), cap(b)) // [1 2] 2 4
+</code></pre>
+        <p><code>b</code> has 2 items but room for 4, because it shares <code>a</code>'s array.</p>
+
+        <p><strong>Slice expressions</strong></p>
+        <table class="table" style="max-width:800px;">
+            <thead>
+                <tr>
+                    <th>Expression</th>
+                    <th>Items</th>
+                    <th>Capacity</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>s[low:high]</code></td>
+                    <td>From <code>low</code> up to, but not including, <code>high</code></td>
+                    <td><code>cap(s) - low</code></td>
+                </tr>
+                <tr>
+                    <td><code>s[low:high:max]</code></td>
+                    <td>The same</td>
+                    <td><code>max - low</code></td>
+                </tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>An empty <code>low</code> means 0: <code>s[:2]</code> is the same as <code>s[0:2]</code>.</li>
+            <li>An empty <code>high</code> means <code>len(s)</code>: <code>s[2:]</code> is everything from index 2.</li>
+            <li>In the three-part form, only <code>low</code> can be left out.</li>
+            <li>The three-part form is called a <strong>full slice expression</strong>.</li>
+        </ul>
+
+        <p><strong>Why capacity matters: <code>append</code></strong></p>
+        <p><strong>Spare room:</strong> <code>append</code> writes into the same array and can overwrite the original.</p>
+        <pre><code>a := []int{1, 2, 3, 4}
+b := append(a[:2], 99)
+
+fmt.Println(a) // [1 2 99 4]  a has changed!
+fmt.Println(b) // [1 2 99]
+</code></pre>
+        <p><strong>No spare room:</strong> <code>append</code> copies the items to a new array first.</p>
+        <pre><code>a := []int{1, 2, 3, 4}
+b := append(a[:2:2], 99)
+
+fmt.Println(a) // [1 2 3 4]  a is unchanged
+fmt.Println(b) // [1 2 99]
+</code></pre>
+
+        <p><strong>Common mistakes when slicing</strong></p>
+        <ul>
+            <li><strong>Thinking <code>s[:n:n]</code> makes a copy:</strong> it still shares the array until
+                <code>append</code> is called. After <code>b := a[:2:2]</code>, <code>b[0] = 50</code> also changes
+                <code>a[0]</code>.</li>
+            <li><strong>Going past the capacity:</strong> <code>s[:n:n]</code> panics if <code>n</code> is larger than
+                <code>cap(s)</code>.</li>
+            <li><strong>Going past the length without noticing:</strong> <code>high</code> is checked against the
+                capacity, not the length. With <code>b := a[:2]</code>, <code>b[:4]</code> doesn't panic; it shows
+                <code>a</code>'s other items: <code>[1 2 3 4]</code>.</li>
+            <li><strong>Needing a separate copy:</strong> use <code>slices.Clone</code> (Go 1.21 or newer):</li>
+        </ul>
+        <pre><code>b := slices.Clone(a[:2]) // changing b never changes a
+</code></pre>
+        <div class="tip">
+            <p>
+                <strong>To remember:</strong> <code>s[:n]</code> lets <code>append</code> overwrite the original.
+                <code>s[:n:n]</code> makes <code>append</code> copy first.
+            </p>
+        </div>
 
         <h3>Structs and methods</h3>
         <pre><code>package main
@@ -996,6 +1304,68 @@ delete(websites, "Google")
             <li><code>string</code>, <code>bool</code></li>
             <li><code>byte</code> -> alias for <code>uint8</code> (raw 8-bit)</li>
             <li><code>rune</code> -> alias for <code>int32</code> (a Unicode code point)</li>
+        </ul>
+
+        <h3 id="backoff"><code>&lt;&lt;</code> and exponential backoff</h3>
+        <p>
+            <code>a &lt;&lt; n</code> means "double <code>a</code>, <code>n</code> times", which is
+            a &times; 2<sup>n</sup>:
+        </p>
+        <pre><code>3 &lt;&lt; 5 // 3 → 6 → 12 → 24 → 48 → 96, so the result is 96 (3 × 32)
+</code></pre>
+        <p>
+            <strong>Exponential backoff</strong> uses this to wait twice as long after each failed try, which gives a
+            struggling service time to recover. The delay is <code>base &lt;&lt; attempt</code>, with
+            <code>attempt</code> starting at 0:
+        </p>
+        <table class="table" style="max-width:800px;">
+            <thead>
+                <tr>
+                    <th><code>attempt</code></th>
+                    <th>0</th>
+                    <th>1</th>
+                    <th>2</th>
+                    <th>3</th>
+                    <th>4</th>
+                    <th>5</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Base 1 second: <code>1 &lt;&lt; attempt</code></td>
+                    <td>1s</td>
+                    <td>2s</td>
+                    <td>4s</td>
+                    <td>8s</td>
+                    <td>16s</td>
+                    <td>32s</td>
+                </tr>
+                <tr>
+                    <td>Base 2 seconds: <code>2 &lt;&lt; attempt</code></td>
+                    <td>2s</td>
+                    <td>4s</td>
+                    <td>8s</td>
+                    <td>16s</td>
+                    <td>32s</td>
+                    <td>64s</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>The base is the first delay. Base 2 always waits twice as long as base 1.</p>
+        <pre><code>func backoff(base time.Duration, attempt int) time.Duration {
+    return min(base&lt;&lt;attempt, 30*time.Second) // never wait more than 30 seconds
+}
+
+backoff(time.Second, 3)   // 8s
+backoff(2*time.Second, 3) // 16s
+</code></pre>
+        <ul>
+            <li><strong>Limit the delay</strong>, because doubling grows quickly: with base 1, attempt 10 would already
+                wait about 17 minutes.</li>
+            <li><strong>Limit the number of attempts too.</strong> After too many doublings the number no longer fits and
+                becomes negative or 0, so there would be no wait at all.</li>
+            <li><strong>Add a small random extra delay</strong> (called <em>jitter</em>) when many clients may retry, so
+                they don't all retry at the same moment.</li>
         </ul>
 
         <h3><code>byte</code> vs <code>rune</code> (a critical difference)</h3>
@@ -1072,6 +1442,159 @@ func divide(a, b int) (int, error) {
     return a / b, nil
 }
 </code></pre>
+
+        <h3 id="callbacks">Callbacks and closures</h3>
+
+        <h4>Callback</h4>
+        <p>
+            A function you hand over, so that it can be called later. There are two common ways to hand it over: as a
+            <strong>parameter</strong> or in a <strong>struct field</strong>.
+        </p>
+
+        <h4>As a parameter</h4>
+        <p>Use this when the function is needed for one call.</p>
+        <pre><code>// download decides WHEN to call progress
+func download(files []string, progress func(done, total int)) {
+    for i, f := range files {
+        fetch(f)
+        progress(i+1, len(files)) // supplies the values
+    }
+}
+
+// The caller decides WHAT happens
+download(files, func(done, total int) {
+    fmt.Printf("%d of %d finished\n", done, total)
+})
+</code></pre>
+        <ul>
+            <li><code>progress func(done, total int)</code> means "give me a function that takes two ints".</li>
+            <li><code>done</code> and <code>total</code> get their values when <code>download</code> calls
+                <code>progress(...)</code>.</li>
+            <li>In the function type, the names are only labels. <code>func(int, int)</code> means the same.</li>
+            <li><code>download</code> waits for each <code>progress</code> call to finish, so a slow callback slows down
+                the work.</li>
+        </ul>
+        <p><strong>You can also store the function in a variable first:</strong></p>
+        <pre><code>show := func(done, total int) {
+    fmt.Println(done, "/", total)
+}
+download(files, show) // no () after show: pass it, don't call it
+</code></pre>
+
+        <h4 id="callback-field">In a struct field</h4>
+        <p>Use this when the function is set once and used many times.</p>
+        <pre><code>// 1. Declare: a field that holds a function
+type Shop struct {
+    Notify func(message string) error // optional
+}
+
+// 2. Call it like a method
+func (s *Shop) Sell(item string) error {
+    if s.Notify == nil { // not set, so skip it
+        return nil
+    }
+    return s.Notify("Sold: " + item)
+}
+
+// 3. Fill it in, usually in main.go (mailer is created in the next example)
+shop := &amp;Shop{Notify: mailer.Send}
+err := shop.Sell("book") // runs mailer.Send("Sold: book")
+</code></pre>
+        <ul>
+            <li><code>s.Notify(...)</code> looks like a method call, but <code>Notify</code> is a field.</li>
+            <li><strong>To find the real code</strong>, look for where the field is filled in. "Find All References" in
+                your editor helps.</li>
+        </ul>
+
+        <h4 id="method-value">Passing a method</h4>
+        <p>A method can be used as a callback too. It remembers the value it belongs to.</p>
+        <pre><code>type Mailer struct{ From string }
+
+func (m *Mailer) Send(message string) error {
+    fmt.Println(m.From, "says:", message)
+    return nil
+}
+
+mailer := &amp;Mailer{From: "shop@example.com"}
+send := mailer.Send // no (): stored, not called
+send("Hello")       // still knows mailer.From
+</code></pre>
+        <ul>
+            <li>This is called a <strong>method value</strong>.</li>
+            <li>The parameters and results must match the type of the field exactly.</li>
+            <li><code>Send</code> has a pointer receiver (<code>*Mailer</code>), so <code>send</code> sees later changes to
+                <code>mailer.From</code>. With a value receiver (<code>Mailer</code>), it would keep a copy from the moment
+                it was stored.</li>
+        </ul>
+
+        <h4 id="closures">Closure</h4>
+        <p>
+            A function that uses variables from the place where it was written. It can still use them when it's called
+            somewhere else.
+        </p>
+        <pre><code>name := "holiday photos"
+count := 0
+
+download(files, func(done, total int) {
+    count++ // changes the variable outside
+    fmt.Println(name, done, "/", total)
+})
+
+fmt.Println(count) // the number of files
+</code></pre>
+        <p>
+            <code>download</code> knows nothing about <code>name</code> or <code>count</code>, but the function passed to
+            it can use both.
+        </p>
+        <p>
+            A closure uses the variable itself, not a copy. If the variable changes before the function is called, the
+            function sees the new value:
+        </p>
+        <pre><code>city := "Colombo"
+show := func() { fmt.Println(city) }
+
+city = "Kandy"
+show() // Kandy
+</code></pre>
+
+        <h4>Why use callbacks?</h4>
+        <ul>
+            <li><strong>Separate jobs:</strong> one function does the work, and the caller decides what to do with the
+                updates.</li>
+            <li><strong>Reuse:</strong> the same function can print progress, save it to a database or ignore it.</li>
+            <li><strong>Fewer imports, no import cycles:</strong> the package doing the work doesn't need to import the
+                caller's package. In the same way, <code>Shop</code> doesn't need to know about <code>Mailer</code>.</li>
+            <li><strong>Easier testing:</strong> a test can pass a function that does nothing, such as
+                <code>func(done, total int) {}</code>, or put a simple fake in the field:</li>
+        </ul>
+        <pre><code>shop := &amp;Shop{Notify: func(string) error { return nil }}
+</code></pre>
+
+        <h4>Common mistakes with callbacks and closures</h4>
+        <ul>
+            <li><strong>Adding <code>()</code> when passing it:</strong> <code>download(files, show())</code> calls the
+                function instead of passing it. Here it doesn't compile, because <code>show</code> needs two values and
+                returns nothing. It's the same with methods: <code>mailer.Send("Hi")</code> calls it,
+                <code>mailer.Send</code> passes it.</li>
+            <li><strong>Changing shared variables from several goroutines:</strong> if the callback runs in more than one
+                goroutine, protect them with a <code>sync.Mutex</code>.</li>
+            <li><strong>Using a loop variable in older Go:</strong> before Go 1.22, all rounds of a loop shared one
+                variable, so closures that ran later often all saw the last value. That is why older code passes it in,
+                as in <code>go func(n int) { ... }(i)</code>. From Go 1.22, each round has its own variable, as long as
+                <code>go.mod</code> says <code>go 1.22</code> or newer.</li>
+            <li><strong>Passing <code>nil</code>:</strong> calling a <code>nil</code> function panics. If the callback is
+                optional, check it first:</li>
+        </ul>
+        <pre><code>if progress != nil {
+    progress(i+1, len(files))
+}
+</code></pre>
+        <div class="tip">
+            <p>
+                <strong>To remember:</strong> a callback is a function you hand over to be called later. A closure
+                remembers the variables around it. A method value remembers the value it belongs to.
+            </p>
+        </div>
 
         <h3><code>defer</code>, <code>panic</code>, and <code>recover</code></h3>
         <p>
@@ -1202,6 +1725,10 @@ func main() {
     time.Sleep(5 * time.Second)
 }
 </code></pre>
+        <p>
+            These workers stop when <code>jobs</code> is closed. To also stop them when a context is cancelled, use
+            <a href="#worker-loop"><code>for</code> + <code>select</code></a>.
+        </p>
 
         <h3><code>sync.Mutex</code></h3>
         <p>
@@ -1305,7 +1832,63 @@ go func() { atomic.AddInt64(&amp;counter, 1) }()
             together.
         </p>
 
-        <h3><code>time.Ticker</code></h3>
+        <h3 id="ticker"><code>time.Ticker</code></h3>
+        <p>An alarm that rings again and again at a fixed interval.</p>
+        <pre><code>ticker := time.NewTicker(10 * time.Minute)
+defer ticker.Stop()
+
+for {
+    select {
+    case &lt;-ctx.Done():
+        return
+    case &lt;-ticker.C: // runs every 10 minutes
+        cleanUp()
+    }
+}
+</code></pre>
+        <ul>
+            <li><strong><code>time.NewTicker(d)</code></strong> starts the ticker. The first ring comes <em>after</em>
+                <code>d</code>, not immediately, so call <code>cleanUp()</code> once before the loop if you also need it
+                at the start.</li>
+            <li><strong><code>ticker.C</code></strong> is the ticker's channel. It receives the current time at each
+                ring.</li>
+            <li><strong><code>case &lt;-ticker.C:</code></strong> runs when the alarm rings. The time isn't needed here,
+                so it's ignored. To use it, write <code>case t := &lt;-ticker.C:</code>.</li>
+            <li><strong><code>defer ticker.Stop()</code></strong> turns the alarm off when the function returns. It
+                doesn't close the channel, so a <code>for range ticker.C</code> loop would wait forever.</li>
+        </ul>
+        <p>
+            <strong>If the code is busy when it rings:</strong> one ring is kept for later and any extra ones are
+            dropped, so they don't pile up.
+        </p>
+        <p><strong>Similar tools</strong></p>
+        <table class="table" style="max-width:800px;">
+            <thead>
+                <tr>
+                    <th>Tool</th>
+                    <th>Rings</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>time.NewTicker(d)</code></td>
+                    <td>Every <code>d</code>, until stopped</td>
+                </tr>
+                <tr>
+                    <td><code>time.NewTimer(d)</code></td>
+                    <td>Once, after <code>d</code>; can be stopped or reset</td>
+                </tr>
+                <tr>
+                    <td><code>time.After(d)</code></td>
+                    <td>Once, after <code>d</code>; a shortcut, useful for <a href="#select">timeouts</a></td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            <strong>Common mistake:</strong> <code>time.NewTicker(0)</code> or a negative interval makes the program
+            panic.
+        </p>
+        <p>To run something a fixed number of times, you don't need <code>select</code>:</p>
         <pre><code>ticker := time.NewTicker(5 * time.Second)
 defer ticker.Stop()
 
@@ -1318,6 +1901,10 @@ for i := 1; i &lt;= 10; i++ {
         <pre><code>rate := 5
 ticker := time.NewTicker(time.Second / time.Duration(rate))
 </code></pre>
+        <p>
+            To wait for a ticker and other events at the same time, see
+            <a href="#sleep-until-work">Sleeping until there is work</a>.
+        </p>
 
         <h3><code>context.Context</code></h3>
         <p>
@@ -1404,11 +1991,91 @@ http.ListenAndServe(":8080", nil)
             </p>
         </div>
 
+        <h3 id="server-error">Checking the server error</h3>
+        <pre><code>if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+    return err
+}
+</code></pre>
+        <ul>
+            <li><strong>Before the <code>;</code></strong> - runs the server and stores its error. It blocks here while
+                the server is running.</li>
+            <li><strong>After the <code>;</code></strong> - the condition to check.</li>
+            <li><code>err</code> exists only inside the <code>if</code>.</li>
+        </ul>
+        <p><code>ListenAndServe()</code> always returns an error, never <code>nil</code>:</p>
+        <ul>
+            <li><code>http.ErrServerClosed</code> - we closed the server on purpose, so it isn't a problem.</li>
+            <li>Anything else - a real problem, such as the port being in use, so return it.</li>
+        </ul>
+        <p>
+            <a href="#errors-is"><code>errors.Is</code></a> checks whether an error is a specific one, even if it is wrapped inside another
+            error.
+        </p>
+
+        <h3 id="graceful-shutdown">Graceful shutdown</h3>
+        <p>Stopping a program cleanly: finish current work, close resources, then exit.</p>
+        <pre><code>ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+defer stop()
+</code></pre>
+        <ul>
+            <li><code>ctx</code> is cancelled on Ctrl+C (<code>os.Interrupt</code>) or <code>SIGTERM</code> (sent by
+                <code>kill</code>, Docker and Kubernetes).</li>
+            <li><code>&lt;-ctx.Done()</code> waits for that moment. Then call <code>srv.Shutdown()</code> to close the
+                server.</li>
+            <li><code>stop()</code> stops listening for the signals. <code>defer</code> makes sure that happens when the
+                function ends.</li>
+            <li><code>SIGKILL</code> can't be caught, so no cleanup happens.</li>
+        </ul>
+        <p>Putting it together with the error check above:</p>
+        <pre><code>func run() error {
+    ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+    defer stop()
+
+    srv := &amp;http.Server{Addr: ":8080"}
+
+    serverErr := make(chan error, 1)
+    go func() {
+        if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+            serverErr &lt;- err
+        }
+    }()
+
+    select {
+    case err := &lt;-serverErr: // the server failed, e.g. the port is in use
+        return err
+    case &lt;-ctx.Done(): // Ctrl+C or SIGTERM
+    }
+    stop() // from here, a second Ctrl+C ends the program immediately
+
+    // ctx is already cancelled, so Shutdown needs a new context
+    shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+    defer cancel()
+    return srv.Shutdown(shutdownCtx) // waits for current requests to finish
+}
+</code></pre>
+        <div class="tip">
+            <p>
+                <strong>Wait for <code>Shutdown</code>, not for <code>ListenAndServe</code>.</strong>
+                <code>ListenAndServe</code> returns as soon as <code>Shutdown</code> is <em>called</em>, while requests
+                may still be running. If the program exits at that point, those requests are cut off.
+            </p>
+            <p>
+                Keep the timeout shorter than the time you get before <code>SIGKILL</code>. By default that is 10 seconds
+                for <code>docker stop</code> and 30 seconds in Kubernetes, which is why this example uses 8 seconds.
+            </p>
+        </div>
+
         <h3>Channels in depth</h3>
         <p>
             A channel is a typed pipe used by goroutines to send and receive values safely. There are two
             categories: <strong>unbuffered</strong> and <strong>buffered</strong>.
         </p>
+        <pre><code>unbuffered := make(chan string)  // no buffer: a send waits until someone receives
+ch := make(chan string, 1)       // buffer of 1: a send waits only if it is full
+
+ch &lt;- "hi"   // send
+msg := &lt;-ch  // receive (waits until there is a value)
+</code></pre>
 
         <h4>Unbuffered channels (<code>make(chan T)</code>)</h4>
         <p>Capacity 0 - sender and receiver must "shake hands" at the same instant.</p>
@@ -1424,14 +2091,8 @@ go func() {
     fmt.Println("Received:", &lt;-ch)
 }()
 ch &lt;- 1 // blocks until the goroutine reads
-
-select {
-case ch &lt;- 3:
-    fmt.Println("Sent")
-default:
-    fmt.Println("Send would block (no receiver)")
-}
 </code></pre>
+        <p>To try a send without waiting, use <a href="#select"><code>select</code> with <code>default</code></a>.</p>
 
         <h4>Buffered channels (<code>make(chan T, n)</code>)</h4>
         <ul>
@@ -1464,6 +2125,211 @@ go func() {
 &lt;-done
 fmt.Println("Main received signal")
 </code></pre>
+
+        <h4 id="closed-channels">Open and closed channels</h4>
+        <p>
+            A channel is <strong>open</strong> when created. <code>close(ch)</code> means "no more values will be sent".
+        </p>
+        <table class="table" style="max-width:800px;">
+            <thead>
+                <tr>
+                    <th>Action</th>
+                    <th>Open channel</th>
+                    <th>Closed channel</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Send</td>
+                    <td>Works, or waits for room or a receiver</td>
+                    <td><strong>Panics</strong></td>
+                </tr>
+                <tr>
+                    <td>Receive</td>
+                    <td>Gets a value, or waits for one</td>
+                    <td>Gets any values left, then zero values (<code>0</code>, <code>""</code>, <code>nil</code>)
+                        without waiting</td>
+                </tr>
+                <tr>
+                    <td><code>close(ch)</code></td>
+                    <td>Closes it</td>
+                    <td><strong>Panics</strong></td>
+                </tr>
+            </tbody>
+        </table>
+        <p><strong>Check whether it is closed:</strong></p>
+        <pre><code>v, ok := &lt;-ch // ok is false when ch is closed and empty
+</code></pre>
+        <p><strong>Receive until it is closed:</strong></p>
+        <pre><code>for v := range ch {
+    fmt.Println(v)
+} // ends when ch is closed and empty
+</code></pre>
+        <ul>
+            <li>The <strong>sender</strong> should close a channel, not the receiver.</li>
+            <li>Closing is optional. Do it only when receivers need to know that nothing more is coming.</li>
+            <li>Closing wakes <strong>every</strong> goroutine waiting to receive, while a send wakes only one.
+                <code>ctx.Done()</code> works this way: its channel is closed when the context is cancelled.</li>
+        </ul>
+
+        <h3 id="select"><code>select</code></h3>
+        <p>Waits on several channel operations and runs the first one that is ready.</p>
+        <pre><code>select {
+case msg := &lt;-messages:
+    fmt.Println("got", msg)
+case err := &lt;-errs:
+    fmt.Println("failed:", err)
+}
+</code></pre>
+        <ul>
+            <li>If none is ready, it waits.</li>
+            <li>If several are ready, it picks one at random.</li>
+            <li>Only one case runs each time.</li>
+        </ul>
+
+        <h4>Don't wait (<code>default</code>)</h4>
+        <pre><code>select {
+case ch &lt;- "hi":
+    // sent
+default:
+    // can't send right now, so carry on
+}
+</code></pre>
+
+        <h4>Timeout</h4>
+        <pre><code>result := make(chan string, 1) // buffer of 1, so a late send doesn't get stuck
+go func() { result &lt;- doWork() }()
+
+select {
+case res := &lt;-result:
+    fmt.Println(res)
+case &lt;-time.After(5 * time.Second):
+    fmt.Println("took too long")
+}
+</code></pre>
+        <p>
+            The timeout stops the waiting, not the work: <code>doWork</code> keeps running. Without the buffer, its
+            goroutine would then wait forever to send a result that nobody receives.
+        </p>
+
+        <h4 id="worker-loop">The worker loop: <code>for</code> + <code>select</code></h4>
+        <p>A goroutine that handles jobs until it is told to stop.</p>
+        <pre><code>for {
+    select {
+    case &lt;-ctx.Done(): // told to stop
+        return
+    case job, ok := &lt;-jobs: // a job arrived
+        if !ok {
+            return // jobs is closed, so there is no more work
+        }
+        process(ctx, job)
+    }
+}
+</code></pre>
+        <p><strong>How it runs</strong></p>
+        <ol>
+            <li><code>select</code> waits, using no CPU, until a job arrives or <code>ctx</code> is cancelled.</li>
+            <li><strong>If a job arrives</strong>, <code>process</code> runs. Then <code>for</code> goes back to
+                <code>select</code> to wait for the next one.</li>
+            <li><strong>If <code>ctx</code> is cancelled</strong>, <code>return</code> ends the loop and the goroutine.
+            </li>
+        </ol>
+        <p><strong>Good to know</strong></p>
+        <ul>
+            <li><strong>Why <code>for</code>?</strong> <code>select</code> runs only one case. Without the loop, the
+                worker would stop after one job.</li>
+            <li><strong>Why <code>ctx.Done()</code>?</strong> Without it, the goroutine could wait forever and never
+                stop. This is called a goroutine leak.</li>
+            <li><strong>Why check <code>ok</code>?</strong> If <code>jobs</code> is closed, receiving never waits, so the
+                loop would keep processing empty jobs.</li>
+            <li><strong>Why pass <code>ctx</code> to <code>process</code>?</strong> <code>select</code> can't interrupt a
+                job that is already running. <code>process</code> must check <code>ctx</code> itself to stop early.</li>
+            <li><strong>Can a job still start after <code>ctx</code> is cancelled?</strong> Yes. If a job is also ready,
+                <code>select</code> picks at random, so the worker may take another job before it stops.</li>
+        </ul>
+
+        <h4 id="sleep-until-work">Sleeping until there is work</h4>
+        <p>
+            When no case is ready, <code>select</code> puts the goroutine to <strong>sleep</strong>. It uses no CPU and
+            wakes as soon as a case is ready.
+        </p>
+        <p>
+            This is useful when jobs are stored somewhere else, such as a database, and the channel is only a doorbell:
+        </p>
+        <pre><code>wake := make(chan struct{}, 1)
+ticker := time.NewTicker(10 * time.Minute)
+defer ticker.Stop()
+
+for ctx.Err() == nil { // until told to stop
+    if job, ok := nextJob(); ok {
+        process(ctx, job)
+        continue // look for another job before sleeping
+    }
+    select { // nothing to do, so sleep
+    case &lt;-ctx.Done(): // told to stop
+        return
+    case &lt;-wake: // new job: go back and look for it
+    case &lt;-ticker.C: // every 10 minutes
+        cleanUp()
+    }
+}
+</code></pre>
+        <p><strong>Ring the doorbell after saving a job:</strong></p>
+        <pre><code>select {
+case wake &lt;- struct{}{}:
+default: // already rung
+}
+</code></pre>
+        <ul>
+            <li><code>struct{}{}</code> is an empty value, used when only the signal matters.</li>
+            <li>The buffer of 1 remembers a ring that comes while the worker is busy.</li>
+            <li>One ring is enough for many jobs, because the worker empties the queue before sleeping.</li>
+            <li>Save the job <strong>before</strong> ringing. Otherwise the worker may wake, find nothing and go back to
+                sleep.</li>
+            <li><a href="#ticker"><code>time.NewTicker</code></a> sends a message at regular intervals. Call
+                <code>Stop()</code> when finished with it.</li>
+            <li>The ticker is also a safety net. The doorbell works only inside one program, so a job saved by another
+                program (or another pod) is found at the next tick at the latest.</li>
+            <li><code>cleanUp</code> runs only when the queue is empty. If jobs never stop coming, it is delayed.</li>
+        </ul>
+        <p><strong>Why not <code>time.Sleep</code>?</strong></p>
+        <table class="table" style="max-width:800px;">
+            <thead>
+                <tr>
+                    <th><code>time.Sleep(10 * time.Minute)</code></th>
+                    <th>Sleeping in <code>select</code></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Always sleeps the full time</td>
+                    <td>Wakes as soon as something happens</td>
+                </tr>
+                <tr>
+                    <td>Can't be interrupted</td>
+                    <td>Stops right away when <code>ctx</code> is cancelled</td>
+                </tr>
+                <tr>
+                    <td>New jobs have to wait</td>
+                    <td>New jobs start immediately</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h4>Common mistakes</h4>
+        <ul>
+            <li><strong><code>default</code> in a loop with nothing else to do:</strong> the loop never sleeps and uses a
+                full CPU core.</li>
+            <li><strong><code>break</code> inside <code>select</code>:</strong> it leaves only the <code>select</code>,
+                not the <code>for</code> loop. Use <code>return</code> or a labelled <code>break</code>.</li>
+            <li><strong>Sending on a closed channel:</strong> the program panics.</li>
+        </ul>
+        <div class="tip">
+            <p>
+                <strong>To remember:</strong> without <code>default</code>, <code>select</code> sleeps until a case is
+                ready. With <code>default</code>, it never sleeps.
+            </p>
+        </div>
 
         <h3><code>sync.WaitGroup</code></h3>
         <p>
@@ -1606,6 +2472,98 @@ fmt.Errorf("parse %q: %w", s, err)     // used to wrap and propagate the error �
             inspectable.
         </p>
 
+        <h4 id="errors-is"><code>errors.Is</code> — is it this specific error?</h4>
+        <p>Checks whether an error is a specific one that was created in advance.</p>
+        <pre><code>var ErrNotFound = errors.New("not found") // created once, so others can compare with it
+
+err := fmt.Errorf("load user 42: %w", ErrNotFound)
+
+fmt.Println(err == ErrNotFound)          // false: err is now the wrapper
+fmt.Println(errors.Is(err, ErrNotFound)) // true: it also looks inside wrapped errors
+</code></pre>
+
+        <h4 id="errors-as"><code>errors.As</code> — is it this type of error?</h4>
+        <p>
+            Checks whether an error is of a certain <strong>type</strong> and, if so, copies it into a variable so you
+            can read its details.
+        </p>
+        <pre><code>// A custom error type with extra details
+type NotEnoughMoney struct {
+    Missing int
+}
+
+func (e NotEnoughMoney) Error() string {
+    return fmt.Sprintf("you need %d more", e.Missing)
+}
+</code></pre>
+        <pre><code>err := pay()
+
+var short NotEnoughMoney // 1. an empty variable of that type
+if errors.As(err, &amp;short) { // 2. does the type match? If so, fill it in
+    fmt.Println("missing:", short.Missing) // 3. use the details
+}
+</code></pre>
+        <ul>
+            <li>Returns <code>true</code> if it finds a match, otherwise <code>false</code>.</li>
+            <li>Pass a <strong>pointer</strong> (<code>&amp;short</code>), so that it can fill in the variable.</li>
+            <li>It also looks inside <strong>wrapped</strong> errors, made with <code>%w</code>:</li>
+        </ul>
+        <pre><code>err := fmt.Errorf("payment failed: %w", NotEnoughMoney{Missing: 50})
+errors.As(err, &amp;short) // still true
+</code></pre>
+
+        <p><strong>Newer way (Go 1.26 or newer)</strong></p>
+        <pre><code>if short, ok := errors.AsType[NotEnoughMoney](err); ok {
+    fmt.Println("missing:", short.Missing)
+}
+</code></pre>
+        <p>It does the same thing without creating the variable first.</p>
+
+        <h4><code>errors.Is</code> or <code>errors.As</code>?</h4>
+        <table class="table" style="max-width:800px;">
+            <thead>
+                <tr>
+                    <th></th>
+                    <th><code>errors.Is</code></th>
+                    <th><code>errors.As</code></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Asks</td>
+                    <td>Is it this <strong>specific error</strong>?</td>
+                    <td>Is it this <strong>type</strong> of error?</td>
+                </tr>
+                <tr>
+                    <td>Gives you</td>
+                    <td><code>true</code> or <code>false</code></td>
+                    <td><code>true</code> or <code>false</code>, plus the error's details</td>
+                </tr>
+                <tr>
+                    <td>Example</td>
+                    <td><code>errors.Is(err, sql.ErrNoRows)</code></td>
+                    <td><code>errors.As(err, &amp;short)</code></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h4>Common mistakes with <code>errors.Is</code> and <code>errors.As</code></h4>
+        <ul>
+            <li><strong>Forgetting the <code>&amp;</code>:</strong> <code>errors.As(err, short)</code> compiles, but
+                panics when <code>err</code> isn't <code>nil</code>. <code>go vet</code> finds this mistake.</li>
+            <li><strong>Mixing up value and pointer types:</strong> if the function returns
+                <code>&amp;NotEnoughMoney{}</code>, the variable must be <code>var short *NotEnoughMoney</code>. Otherwise
+                it doesn't match. You still pass <code>&amp;short</code>.</li>
+            <li><strong>Wrapping with <code>%v</code> instead of <code>%w</code>:</strong> only the original error's text
+                is kept, so neither <code>errors.Is</code> nor <code>errors.As</code> can find it.</li>
+        </ul>
+        <div class="tip">
+            <p>
+                <strong>To remember:</strong> <code>Is</code> compares with a specific error. <code>As</code> matches a
+                type and gives you its details.
+            </p>
+        </div>
+
         <h3>Syntax: <code>&amp;</code> and <code>*</code></h3>
         <pre><code>func bump(n *int) {
     *n++           // dereference — mutate the original
@@ -1716,7 +2674,49 @@ func receiveOnly(in &lt;-chan int) { &lt;-in }
             use a <code>WaitGroup</code>.
         </p>
 
-        <h3><code>sync.WaitGroup</code> — wait for a batch</h3>
+        <h3>Ways to start a goroutine</h3>
+
+        <h4><code>go func()</code> — start it and move on</h4>
+        <p>You can't wait for it by itself.</p>
+        <pre><code>go func() {
+    doWork()
+}()
+</code></pre>
+
+        <h4><code>WaitGroup.Go</code> — start it and wait for it (Go 1.25 or newer)</h4>
+        <pre><code>var wg sync.WaitGroup
+wg.Go(func() { doWork() })
+wg.Wait() // waits until doWork finishes
+</code></pre>
+        <p>It calls <code>Add(1)</code> and <code>Done()</code> for you, so you can't forget them.</p>
+
+        <h4><code>WaitGroup</code> with <code>Add</code> and <code>Done</code> — works in every Go version</h4>
+        <pre><code>var wg sync.WaitGroup
+wg.Add(1) // one more goroutine to wait for
+go func() {
+    defer wg.Done() // marks it as finished
+    doWork()
+}()
+wg.Wait() // waits until doWork finishes
+</code></pre>
+        <ul>
+            <li><code>Add(1)</code> adds one to the counter, <code>Done()</code> subtracts one, and <code>Wait()</code>
+                waits until it reaches zero.</li>
+            <li>Call <code>Add(1)</code> before <code>go func()</code>, not inside it. Otherwise <code>Wait()</code> may
+                not wait at all.</li>
+            <li>If <code>Done()</code> is never called, <code>Wait()</code> waits forever. Using <code>defer</code> makes
+                sure it is called, even if the function returns early.</li>
+        </ul>
+
+        <div class="tip">
+            <p>
+                <strong>Which to use:</strong> a <code>WaitGroup</code> when the work must finish before the program
+                exits, and plain <code>go func()</code> when it doesn't matter.
+            </p>
+        </div>
+
+        <h4>Waiting for a batch</h4>
+        <p>One <code>WaitGroup</code> can wait for many goroutines:</p>
         <pre><code>var wg sync.WaitGroup
 
 for i := 0; i &lt; 3; i++ {
@@ -1728,11 +2728,6 @@ for i := 0; i &lt; 3; i++ {
 }
 wg.Wait()   // blocks until counter returns to zero
 </code></pre>
-        <ul>
-            <li><code>Add(n)</code> before spawning — increments the counter</li>
-            <li><code>Done()</code> once per goroutine — decrements (use <code>defer</code>)</li>
-            <li><code>Wait()</code> blocks until counter is zero</li>
-        </ul>
 
         <h3>Data races</h3>
         <p>
@@ -1960,7 +2955,8 @@ func main() {
         <p>
             In production, wrap Gin in <code>http.Server</code> + <code>Shutdown</code> so in-flight requests
             finish instead of being cut off mid-response. Kubernetes sends <code>SIGTERM</code> before
-            removing a pod.
+            removing a pod. This example uses <code>signal.Notify</code> with a channel; see
+            <a href="#graceful-shutdown">Graceful shutdown</a> for the shorter <code>signal.NotifyContext</code> version.
         </p>
         <pre><code>srv := &amp;http.Server{Addr: ":8080", Handler: r}
 go func() {
@@ -2306,6 +3302,10 @@ func envOr(key, fallback string) string {
             <code>(Config, error)</code>). Handlers and clients take <code>Config</code> (or a subset) as
             constructor params.
         </p>
+        <p>
+            From Go 1.22, <a href="#cmp-or"><code>cmp.Or(os.Getenv("ADDR"), ":8080")</code></a> does the same as
+            <code>envOr</code>, so you don't need the helper.
+        </p>
 
         <h3>testcontainers-go integration tests</h3>
         <p>
@@ -2388,7 +3388,7 @@ Ryuk deletes PostgreSQL container and related resources
         <h3>Best practices for distributed systems</h3>
         <ul>
             <li>Pass <code>context.Context</code> everywhere.</li>
-            <li>Set timeouts and use retries with backoff.</li>
+            <li>Set timeouts and use retries with <a href="#backoff">backoff</a>.</li>
             <li>Add circuit breakers around remote calls.</li>
             <li>Make APIs idempotent.</li>
             <li>Use structured logging.</li>
