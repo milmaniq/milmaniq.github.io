@@ -2770,6 +2770,130 @@ kubectl rollout restart deployment/user-management-svc -n user-management-app
     </section>
 
     <section>
+      <h3>Docker Compose Commands</h3>
+      <pre>
+# Start everything, with logs in the terminal (Ctrl+C stops it)
+docker compose up
+
+# Rebuild the images, then start in the background
+docker compose up -d --build
+
+# Stop and remove the containers and networks (volumes are kept)
+docker compose down
+
+# Delete one volume (run "down" first, a volume in use can't be removed)
+docker volume rm clip-generator_clips
+
+# Same as "down", but also delete all the project's volumes
+docker compose down -v
+
+# Remove a separate test copy: containers, volumes and locally built images
+docker compose -p clip-test down -v --rmi local</pre>
+      <ul>
+        <li><strong><code>-v</code> deletes data permanently.</strong> Use plain <code>down</code> to keep it.</li>
+        <li><strong><code>-p</code> sets the project name</strong>, which prefixes container, network and volume names.
+          That’s why the <code>clips</code> volume is called <code>clip-generator_clips</code>, and why a
+          <code>clip-test</code> copy has its own separate data.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h3>Docker Networks</h3>
+      <p>
+        A network is like a <strong>room</strong>. Containers in the same room can talk to each other, and containers in
+        different rooms can’t.
+      </p>
+      <pre>
+services:
+  web:
+    networks: [front]
+  app:
+    networks: [front, back]   # in both rooms
+  db:
+    networks: [back]
+
+networks:
+  front:                      # normal room, has internet
+  back:
+    internal: true            # no internet</pre>
+      <pre>
+Internet
+   │
+ front ── web, app
+ back  ── app, db      (no internet)</pre>
+
+      <h4>Who Can Reach What</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>Container</th>
+            <th>Networks</th>
+            <th>Internet?</th>
+            <th>Can talk to</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>web</code></td>
+            <td>front</td>
+            <td>Yes</td>
+            <td><code>app</code></td>
+          </tr>
+          <tr>
+            <td><code>app</code></td>
+            <td>front, back</td>
+            <td>Yes, through <code>front</code></td>
+            <td><code>web</code>, <code>db</code></td>
+          </tr>
+          <tr>
+            <td><code>db</code></td>
+            <td>back</td>
+            <td><strong>No</strong></td>
+            <td><code>app</code></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h4>Key Points</h4>
+      <ul>
+        <li><strong>Create, then join.</strong> The <code>networks:</code> at the bottom creates the rooms. The
+          <code>networks:</code> under each service puts it in them.</li>
+        <li><strong>Names are addresses.</strong> <code>app</code> reaches the database at <code>db:5432</code>, and
+          Docker finds the right container.</li>
+        <li><strong>No <code>networks:</code> at all?</strong> Compose puts every container in one shared room with
+          internet.</li>
+      </ul>
+
+      <h4><code>internal: true</code></h4>
+      <ul>
+        <li>It blocks the internet for the <strong>network</strong>, not for every container in it.</li>
+        <li>A container has internet if <strong>at least one</strong> of its networks is normal. That’s why
+          <code>app</code> has it and <code>db</code> doesn’t.</li>
+        <li><code>app</code> doesn’t pass internet traffic on to <code>db</code>. Being in both rooms doesn’t connect
+          the rooms.</li>
+      </ul>
+
+      <h4><code>ports:</code> Is Different</h4>
+      <ul>
+        <li><code>networks:</code> decides which containers can talk to <strong>each other</strong>.</li>
+        <li><code>ports:</code> opens a container to the <strong>outside world</strong>.</li>
+        <li>Containers in the same room don’t need <code>ports:</code> to talk to each other. Here, only
+          <code>web</code> should have it.</li>
+      </ul>
+
+      <h4>Why Use It</h4>
+      <ul>
+        <li>If someone breaks into <code>web</code>, they still can’t reach <code>db</code> directly.</li>
+        <li>If someone breaks into <code>db</code>, they can’t send your data straight out to the internet.</li>
+      </ul>
+
+      <p class="tip">
+        <strong>Rule to remember:</strong> give each container only the networks it needs, and put databases on an
+        <code>internal</code> one.
+      </p>
+    </section>
+
+    <section>
       <h3>Container Security & Registry Concepts</h3>
 
       <h4>RapidFort</h4>
