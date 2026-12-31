@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-labelledby="t d" font-family="'Source Sans Pro', 'Segoe UI', Arial, sans-serif">
+  <title id="t">How an AI agent works</title>
+  <desc id="d">You give a goal to the LLM. The LLM asks for a tool, your code runs the tool and sends the result back. This repeats until the LLM gives a final answer.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#2c3e50"/>
+    </marker>
+  </defs>
+  <rect width="960" height="440" rx="14" fill="#eaf2ff"/>
+  <text x="480" y="48" text-anchor="middle" font-size="28" font-weight="700" fill="#2c3e50">An AI agent = LLM + tools + a loop</text>
+
+  <g fill="none" stroke="#2c3e50" stroke-width="3" marker-end="url(#a)">
+    <path d="M232 150H350"/>
+    <path d="M610 150H728"/>
+    <path d="M410 200C370 240 370 280 410 318"/>
+    <path d="M550 318C590 280 590 240 550 202"/>
+  </g>
+
+  <g text-anchor="middle">
+    <rect x="42" y="100" width="190" height="100" rx="12" fill="#fff" stroke="#1f6feb" stroke-width="2"/>
+    <text x="137" y="143" font-size="23" font-weight="700" fill="#1f6feb">1. Goal</text>
+    <text x="137" y="173" font-size="17" fill="#444">What you ask for</text>
+
+    <rect x="352" y="100" width="256" height="100" rx="12" fill="#1f6feb"/>
+    <text x="480" y="143" font-size="23" font-weight="700" fill="#fff">2. LLM decides</text>
+    <text x="480" y="173" font-size="17" fill="#fff">"What should I do next?"</text>
+
+    <rect x="730" y="100" width="190" height="100" rx="12" fill="#fff" stroke="#1e8449" stroke-width="2"/>
+    <text x="825" y="143" font-size="23" font-weight="700" fill="#1e8449">4. Answer</text>
+    <text x="825" y="173" font-size="17" fill="#444">When it is done</text>
+
+    <rect x="352" y="320" width="256" height="90" rx="12" fill="#fff" stroke="#b9770e" stroke-width="2"/>
+    <text x="480" y="360" font-size="23" font-weight="700" fill="#9c640c">3. Your code runs a tool</text>
+    <text x="480" y="388" font-size="17" fill="#444">Stock prices, Sheets, email</text>
+  </g>
+
+  <text x="364" y="266" text-anchor="end" font-size="18" fill="#2c3e50">asks for a tool</text>
+  <text x="596" y="266" font-size="18" fill="#2c3e50">gets the result</text>
+</svg>

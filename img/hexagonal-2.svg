@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-labelledby="t d" font-family="'Source Sans Pro', 'Segoe UI', Arial, sans-serif">
+  <title id="t">CQRS in the product-management service</title>
+  <desc id="d">The HTTP handler sends POST /products to ProductCommandService, which writes, and GET /products to ProductQueryService, which reads. Both use the ProductRepository port to reach the database.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#2c3e50"/>
+    </marker>
+  </defs>
+  <rect width="960" height="360" rx="14" fill="#f1ecfb"/>
+  <text x="480" y="46" text-anchor="middle" font-size="26" font-weight="700" fill="#2c3e50">CQRS: separate paths for writing and reading</text>
+
+  <g fill="none" stroke="#2c3e50" stroke-width="3" marker-end="url(#a)">
+    <path d="M170 178 318 128"/>
+    <path d="M170 212 318 262"/>
+    <path d="M590 128 678 178"/>
+    <path d="M590 262 678 212"/>
+  </g>
+
+  <g text-anchor="middle">
+    <rect x="30" y="150" width="140" height="90" rx="12" fill="#fff" stroke="#1f6feb" stroke-width="2"/>
+    <text x="100" y="190" font-size="21" font-weight="700" fill="#1f6feb">HTTP</text>
+    <text x="100" y="217" font-size="18" fill="#444">handler</text>
+
+    <rect x="320" y="85" width="270" height="86" rx="12" fill="#b9770e"/>
+    <text x="455" y="122" font-size="20" font-weight="700" fill="#fff">ProductCommandService</text>
+    <text x="455" y="150" font-size="17" fill="#fff">write: AddProduct</text>
+
+    <rect x="320" y="219" width="270" height="86" rx="12" fill="#1e8449"/>
+    <text x="455" y="256" font-size="20" font-weight="700" fill="#fff">ProductQueryService</text>
+    <text x="455" y="284" font-size="17" fill="#fff">read: ListProducts</text>
+
+    <rect x="680" y="140" width="250" height="110" rx="12" fill="#fff" stroke="#6f42c1" stroke-width="2"/>
+    <text x="805" y="180" font-size="20" font-weight="700" fill="#6f42c1">ProductRepository</text>
+    <text x="805" y="206" font-size="17" fill="#444">port (interface)</text>
+    <text x="805" y="231" font-size="17" fill="#444">MongoDB or in-memory</text>
+
+    <text x="222" y="122" font-size="18" font-weight="700" fill="#9c640c">POST /products</text>
+    <text x="222" y="284" font-size="18" font-weight="700" fill="#1e8449">GET /products</text>
+  </g>
+  <text x="480" y="340" text-anchor="middle" font-size="18" fill="#444">Each side can change on its own, even though both use the same port here.</text>
+</svg>

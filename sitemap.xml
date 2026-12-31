@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://ilmaniqbal.com/</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/agentic-ai-fundamentals.html</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/go-fundamentals.html</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/hexagonal-architecture-cqrs-go-microservice.html</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/prometheus-metrics-monitoring-go-services.html</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/kubernetes-deployment-strategies-probes-resources-storage.html</loc><lastmod>2026-06-12</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/helm-charts-for-kubernetes-apps.html</loc><lastmod>2026-05-14</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/kubernetes-fundamentals.html</loc><lastmod>2026-04-13</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/kyverno-policies.html</loc><lastmod>2026-04-13</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/kubernetes-service-accounts-and-tokens.html</loc><lastmod>2025-11-09</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/kubernetes-stateful-sets-with-mongodb-replica-set.html</loc><lastmod>2025-11-09</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/mysql-to-snowflake-data-migration-airbyte.html</loc><lastmod>2025-11-09</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/dockerize-spring-boot-mysql-application.html</loc><lastmod>2025-11-09</lastmod></url>
+  <url><loc>https://ilmaniqbal.com/deploy-spring-boot-jenkins.html</loc><lastmod>2025-11-09</lastmod></url>
+</urlset>

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-labelledby="t d" font-family="'Source Sans Pro', 'Segoe UI', Arial, sans-serif">
+  <title id="t">Counter, gauge and histogram</title>
+  <desc id="d">A counter only goes up, such as gin_requests_total. A gauge goes up and down, such as process_open_fds. A histogram shows how values are spread, such as gin_request_duration_seconds.</desc>
+  <rect width="960" height="360" rx="14" fill="#fdf1ea"/>
+  <text x="480" y="46" text-anchor="middle" font-size="26" font-weight="700" fill="#2c3e50">Three common metric types</text>
+
+  <g fill="#fff" stroke-width="2">
+    <rect x="30" y="74" width="280" height="256" rx="12" stroke="#1f6feb"/>
+    <rect x="340" y="74" width="280" height="256" rx="12" stroke="#1e8449"/>
+    <rect x="650" y="74" width="280" height="256" rx="12" stroke="#b8431c"/>
+  </g>
+
+  <g fill="none" stroke="#999" stroke-width="2">
+    <path d="M70 126V238H270"/>
+    <path d="M380 126V238H580"/>
+    <path d="M690 126V238H890"/>
+  </g>
+
+  <path d="M72 228H105V212H140V192H175V178H205V156H235V138H266" fill="none" stroke="#1f6feb" stroke-width="4"/>
+  <path d="M382 205 410 160 440 190 470 142 505 212 540 168 576 188" fill="none" stroke="#1e8449" stroke-width="4" stroke-linejoin="round"/>
+  <g fill="#b8431c">
+    <rect x="702" y="198" width="28" height="39"/>
+    <rect x="738" y="142" width="28" height="95"/>
+    <rect x="774" y="168" width="28" height="69"/>
+    <rect x="810" y="206" width="28" height="31"/>
+    <rect x="846" y="224" width="28" height="13"/>
+  </g>
+
+  <g text-anchor="middle">
+    <g font-size="21" font-weight="700">
+      <text x="170" y="106" fill="#1f6feb">Counter</text>
+      <text x="480" y="106" fill="#1e8449">Gauge</text>
+      <text x="790" y="106" fill="#b8431c">Histogram</text>
+    </g>
+    <g font-size="18" fill="#2c3e50">
+      <text x="170" y="272">only goes up</text>
+      <text x="480" y="272">goes up and down</text>
+      <text x="790" y="272">how values are spread</text>
+    </g>
+    <g font-size="16" fill="#555">
+      <text x="170" y="304">gin_requests_total</text>
+      <text x="480" y="304">process_open_fds</text>
+      <text x="790" y="304">gin_request_duration_seconds</text>
+    </g>
+  </g>
+</svg>

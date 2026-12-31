@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" width="960" height="380" role="img" aria-labelledby="t d" font-family="'Source Sans Pro', 'Segoe UI', Arial, sans-serif">
+  <title id="t">Unbuffered and buffered channels</title>
+  <desc id="d">With an unbuffered channel, the sender waits until a receiver takes the value. With a buffered channel, the sender waits only when the buffer is full.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#2c3e50"/>
+    </marker>
+  </defs>
+  <rect width="960" height="380" rx="14" fill="#e6f7fb"/>
+
+  <text x="40" y="48" font-size="23" font-weight="700" fill="#2c3e50">Unbuffered: <tspan font-family="Consolas, Menlo, monospace" font-size="20">make(chan int)</tspan></text>
+  <text x="40" y="214" font-size="23" font-weight="700" fill="#2c3e50">Buffered: <tspan font-family="Consolas, Menlo, monospace" font-size="20">make(chan int, 3)</tspan></text>
+
+  <g fill="none" stroke="#2c3e50" stroke-width="3" marker-end="url(#a)">
+    <path d="M190 105H768"/>
+    <path d="M190 271H358"/>
+    <path d="M600 271H768"/>
+  </g>
+
+  <g fill="#1f6feb">
+    <rect x="40" y="70" width="150" height="70" rx="12"/>
+    <rect x="40" y="236" width="150" height="70" rx="12"/>
+  </g>
+  <g fill="#1e8449">
+    <rect x="770" y="70" width="150" height="70" rx="12"/>
+    <rect x="770" y="236" width="150" height="70" rx="12"/>
+  </g>
+  <g text-anchor="middle" font-size="21" font-weight="700" fill="#fff">
+    <text x="115" y="112">sender</text>
+    <text x="845" y="112">receiver</text>
+    <text x="115" y="278">sender</text>
+    <text x="845" y="278">receiver</text>
+  </g>
+
+  <circle cx="480" cy="105" r="19" fill="#f5b041" stroke="#b9770e" stroke-width="2"/>
+  <g fill="#fff" stroke="#b9770e" stroke-width="2">
+    <rect x="360" y="236" width="80" height="70"/>
+    <rect x="440" y="236" width="80" height="70"/>
+    <rect x="520" y="236" width="80" height="70"/>
+    <circle cx="480" cy="271" r="19" fill="#f5b041"/>
+    <circle cx="560" cy="271" r="19" fill="#f5b041"/>
+  </g>
+
+  <g text-anchor="middle" font-size="18" fill="#444">
+    <text x="480" y="160">No storage: the sender waits until the receiver takes the value.</text>
+    <text x="480" y="340">Room for 3: the sender waits only when the buffer is full.</text>
+  </g>
+</svg>

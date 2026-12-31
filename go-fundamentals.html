@@ -30,7 +30,8 @@
                 }
             },
             "datePublished": "2026-05-16",
-            "dateModified": "2026-07-03",
+            "dateModified": "2026-12-31",
+            "image": "https://ilmaniqbal.com/img/go-1.svg",
             "description": "A complete, beginner-friendly guide to Go fundamentals: packages, modules, go.work workspaces, dependency resolution, slices, maps, structs, error handling, goroutines, channels, sync primitives, mutexes, and context.",
             "keywords": "Go, Golang, Goroutines, Channels, Mutex, RWMutex, Context, Go Workspaces, go.mod, go.sum, go.work, Sync, WaitGroup, Atomic, Slices, Maps, Structs, beginner Go tutorial",
             "mainEntityOfPage": {
@@ -71,6 +72,9 @@
         <p>
             By the end you will understand the <em>what</em> (Go syntax and stdlib mechanics) and the <em>why</em> behind Go's design choices. If you want to see these fundamentals applied to build a real microservice with Hexagonal Architecture and CQRS, check out the companion article: <a href="hexagonal-architecture-cqrs-go-microservice.html"><strong>Building a Microservice with Hexagonal Architecture, CQRS and uber/fx</strong></a>.
         </p>
+
+        <img src="img/go-1.svg" width="960" height="440" style="height: auto;"
+            alt="Go concurrency: main sends jobs into a channel, three worker goroutines process them and send the results into another channel" />
 
         <hr />
 
@@ -1211,6 +1215,9 @@ fmt.Println(a) // [1 2 3 4]  a is unchanged
 fmt.Println(b) // [1 2 99]
 </code></pre>
 
+        <img src="img/go-2.svg" width="960" height="400" style="height: auto;"
+            alt="With spare room, append writes into the array that a and b share, so a changes. With no spare room, append copies the items to a new array and a stays the same" />
+
         <p><strong>Common mistakes when slicing</strong></p>
         <ul>
             <li><strong>Thinking <code>s[:n:n]</code> makes a copy:</strong> it still shares the array until
@@ -2076,6 +2083,9 @@ ch := make(chan string, 1)       // buffer of 1: a send waits only if it is full
 ch &lt;- "hi"   // send
 msg := &lt;-ch  // receive (waits until there is a value)
 </code></pre>
+
+        <img src="img/go-3.svg" width="960" height="380" style="height: auto;"
+            alt="An unbuffered channel makes the sender wait until the receiver takes the value. A buffered channel makes it wait only when the buffer is full" />
 
         <h4>Unbuffered channels (<code>make(chan T)</code>)</h4>
         <p>Capacity 0 - sender and receiver must "shake hands" at the same instant.</p>

@@ -30,7 +30,8 @@
         }
       },
       "datePublished": "2026-07-22",
-      "dateModified": "2026-07-22",
+      "dateModified": "2026-12-31",
+      "image": "https://ilmaniqbal.com/img/prometheus-1.svg",
       "description": "Prometheus is a time-series database that pulls metrics from your Go service. This guide covers Gin, gRPC, log, and runtime metrics, then walks through running Prometheus locally with Docker Compose.",
       "articleSection": [
         "Prometheus fundamentals",
@@ -104,6 +105,9 @@
         <td>"CPU &gt; 80% for 10 minutes → alert"</td>
       </tr>
     </table>
+
+    <img src="img/prometheus-1.svg" width="960" height="440" style="height: auto;"
+      alt="A Go service exposes Gin, gRPC, log and Go runtime metrics at GET /metrics. Prometheus pulls them every 10 seconds, stores the history, and uses it for queries and alerts" />
 
     <h3>Step 1 — Configuring the application to expose metrics</h3>
     <p>
@@ -391,6 +395,9 @@ func Singleton(cfg Config, writers ...io.Writer) logging.Logger {
       <li><strong>Histogram</strong> — latency distribution (<code>gin_request_duration_seconds_bucket</code>)</li>
       <li><strong>Gauge</strong> — goes up and down (<code>process_open_fds</code>, memory)</li>
     </ul>
+
+    <img src="img/prometheus-2.svg" width="960" height="360" style="height: auto;"
+      alt="Three metric types: a counter only goes up, a gauge goes up and down, and a histogram shows how values are spread" />
 
     <p class="note">
       Use <code>rate(...[1m])</code> for "per second" on counters, e.g.

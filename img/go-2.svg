@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t d" font-family="'Source Sans Pro', 'Segoe UI', Arial, sans-serif">
+  <title id="t">How append can change the original slice</title>
+  <desc id="d">Left: with spare room, append writes 99 into the array that a and b share, so a changes too. Right: with no spare room, append copies the items to a new array, so a stays the same.</desc>
+  <rect width="960" height="400" rx="14" fill="#e6f7fb"/>
+  <path d="M480 30V370" stroke="#a9cfd9" stroke-width="2" stroke-dasharray="6 6"/>
+
+  <g text-anchor="middle">
+    <text x="240" y="50" font-size="24" font-weight="700" fill="#2c3e50">Spare room: shared array</text>
+    <text x="240" y="80" font-size="18" font-family="Consolas, Menlo, monospace" fill="#444">b := append(a[:2], 99)</text>
+    <text x="720" y="50" font-size="24" font-weight="700" fill="#2c3e50">No spare room: new array</text>
+    <text x="720" y="80" font-size="18" font-family="Consolas, Menlo, monospace" fill="#444">b := append(a[:2:2], 99)</text>
+  </g>
+
+  <!-- left: one array, two views -->
+  <g fill="none" stroke-width="3">
+    <path d="M100 158V146H380V158" stroke="#1f6feb"/>
+    <path d="M100 242V254H310V242" stroke="#1e8449"/>
+  </g>
+  <g fill="#fff" stroke="#2c3e50" stroke-width="2">
+    <rect x="100" y="165" width="70" height="70"/>
+    <rect x="170" y="165" width="70" height="70"/>
+    <rect x="240" y="165" width="70" height="70" fill="#f9c6c0"/>
+    <rect x="310" y="165" width="70" height="70"/>
+  </g>
+  <g text-anchor="middle" font-size="24" font-weight="700" fill="#2c3e50">
+    <text x="135" y="208">1</text>
+    <text x="205" y="208">2</text>
+    <text x="275" y="208" fill="#a93226">99</text>
+    <text x="345" y="208">4</text>
+  </g>
+  <g text-anchor="middle" font-size="20" font-weight="700">
+    <text x="240" y="134" fill="#1f6feb">a</text>
+    <text x="205" y="280" fill="#1e8449">b</text>
+  </g>
+  <text x="240" y="345" text-anchor="middle" font-size="19" font-weight="700" fill="#a93226">a has changed: the 3 is now 99</text>
+
+  <!-- right: two arrays -->
+  <g fill="#fff" stroke="#2c3e50" stroke-width="2">
+    <rect x="590" y="115" width="70" height="70"/>
+    <rect x="660" y="115" width="70" height="70"/>
+    <rect x="730" y="115" width="70" height="70"/>
+    <rect x="800" y="115" width="70" height="70"/>
+    <rect x="590" y="225" width="70" height="70"/>
+    <rect x="660" y="225" width="70" height="70"/>
+    <rect x="730" y="225" width="70" height="70" fill="#c8f0d6"/>
+  </g>
+  <g text-anchor="middle" font-size="24" font-weight="700" fill="#2c3e50">
+    <text x="625" y="158">1</text>
+    <text x="695" y="158">2</text>
+    <text x="765" y="158">3</text>
+    <text x="835" y="158">4</text>
+    <text x="625" y="268">1</text>
+    <text x="695" y="268">2</text>
+    <text x="765" y="268" fill="#1e8449">99</text>
+  </g>
+  <g text-anchor="end" font-size="20" font-weight="700">
+    <text x="572" y="157" fill="#1f6feb">a</text>
+    <text x="572" y="267" fill="#1e8449">b</text>
+  </g>
+  <text x="720" y="345" text-anchor="middle" font-size="19" font-weight="700" fill="#1e8449">a is unchanged</text>
+</svg>

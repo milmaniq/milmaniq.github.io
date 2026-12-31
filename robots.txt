@@ -1,2 +1,4 @@
 User-agent: *
 Disallow: /ilman.html
+
+Sitemap: https://ilmaniqbal.com/sitemap.xml

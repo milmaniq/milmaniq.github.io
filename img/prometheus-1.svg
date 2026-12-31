@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-labelledby="t d" font-family="'Source Sans Pro', 'Segoe UI', Arial, sans-serif">
+  <title id="t">How Prometheus monitors a Go service</title>
+  <desc id="d">Inside the Go service, Gin, gRPC, log and Go runtime metrics are exposed at GET /metrics. Prometheus pulls them every 10 seconds, stores the history, and uses it for queries and alerts.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#2c3e50"/>
+    </marker>
+  </defs>
+  <rect width="960" height="440" rx="14" fill="#fdf1ea"/>
+  <text x="480" y="46" text-anchor="middle" font-size="26" font-weight="700" fill="#2c3e50">Your service exposes numbers, Prometheus pulls them</text>
+
+  <rect x="30" y="76" width="430" height="300" rx="14" fill="#fff" stroke="#1f6feb" stroke-width="2"/>
+
+  <g fill="none" stroke="#2c3e50" stroke-width="3" marker-end="url(#a)">
+    <path d="M210 152 308 208"/>
+    <path d="M210 208 308 226"/>
+    <path d="M210 264 308 246"/>
+    <path d="M210 320 308 264"/>
+    <path d="M590 236H444"/>
+    <path d="M770 212 818 184"/>
+    <path d="M770 260 818 288"/>
+  </g>
+
+  <g text-anchor="middle">
+    <text x="245" y="110" font-size="21" font-weight="700" fill="#1f6feb">Your Go service</text>
+
+    <g fill="#e8f1ff">
+      <rect x="50" y="130" width="160" height="44" rx="10"/>
+      <rect x="50" y="186" width="160" height="44" rx="10"/>
+      <rect x="50" y="242" width="160" height="44" rx="10"/>
+      <rect x="50" y="298" width="160" height="44" rx="10"/>
+    </g>
+    <g font-size="18" fill="#2c3e50">
+      <text x="130" y="158">HTTP (Gin)</text>
+      <text x="130" y="214">gRPC</text>
+      <text x="130" y="270">Logs</text>
+      <text x="130" y="326">Go runtime</text>
+    </g>
+
+    <rect x="310" y="190" width="132" height="92" rx="12" fill="#1f6feb"/>
+    <text x="376" y="230" font-size="18" fill="#fff">GET</text>
+    <text x="376" y="257" font-size="21" font-weight="700" fill="#fff">/metrics</text>
+
+    <text x="525" y="222" font-size="19" font-weight="700" fill="#b8431c">pull</text>
+    <text x="525" y="262" font-size="16" fill="#444">every 10s</text>
+
+    <rect x="592" y="160" width="178" height="152" rx="12" fill="#b8431c"/>
+    <text x="681" y="208" font-size="23" font-weight="700" fill="#fff">Prometheus</text>
+    <text x="681" y="243" font-size="17" fill="#fff">stores the history</text>
+    <text x="681" y="270" font-size="17" fill="#fff">checks the rules</text>
+
+    <rect x="820" y="148" width="112" height="60" rx="12" fill="#fff" stroke="#1e8449" stroke-width="2"/>
+    <text x="876" y="185" font-size="19" font-weight="700" fill="#1e8449">Queries</text>
+    <rect x="820" y="264" width="112" height="60" rx="12" fill="#fff" stroke="#c0392b" stroke-width="2"/>
+    <text x="876" y="301" font-size="19" font-weight="700" fill="#c0392b">Alerts</text>
+
+    <text x="480" y="414" font-size="18" fill="#444">Step 1 sets up the left side. Step 2 sets up the right side.</text>
+  </g>
+</svg>

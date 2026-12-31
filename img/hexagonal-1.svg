@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" role="img" aria-labelledby="t d" font-family="'Source Sans Pro', 'Segoe UI', Arial, sans-serif">
+  <title id="t">Hexagonal architecture: ports and adapters</title>
+  <desc id="d">The domain is in the centre, surrounded by the application layer with its use cases and ports. Inbound adapters such as HTTP, gRPC and CLI are on the left. Outbound adapters such as MongoDB, PostgreSQL and in-memory storage are on the right. All dependencies point inward.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#2c3e50"/>
+    </marker>
+  </defs>
+  <rect width="960" height="480" rx="14" fill="#f1ecfb"/>
+  <text x="480" y="46" text-anchor="middle" font-size="28" font-weight="700" fill="#2c3e50">Hexagonal architecture (ports and adapters)</text>
+
+  <polygon points="290,250 385,85 575,85 670,250 575,415 385,415" fill="#d9ccf5" stroke="#6f42c1" stroke-width="3"/>
+  <polygon points="385,265 432,183 528,183 575,265 528,347 432,347" fill="#6f42c1"/>
+
+  <g text-anchor="middle">
+    <text x="480" y="122" font-size="22" font-weight="700" fill="#4b2a8c">Application</text>
+    <text x="480" y="149" font-size="17" fill="#4b2a8c">use cases + ports</text>
+    <text x="480" y="263" font-size="23" font-weight="700" fill="#fff">Domain</text>
+    <text x="480" y="289" font-size="16" fill="#fff">business rules</text>
+
+    <text x="125" y="105" font-size="20" font-weight="700" fill="#1f6feb">Inbound adapters</text>
+    <text x="835" y="105" font-size="20" font-weight="700" fill="#1e8449">Outbound adapters</text>
+  </g>
+
+  <g fill="#fff" stroke="#1f6feb" stroke-width="2">
+    <rect x="45" y="130" width="160" height="58" rx="10"/>
+    <rect x="45" y="221" width="160" height="58" rx="10"/>
+    <rect x="45" y="312" width="160" height="58" rx="10"/>
+  </g>
+  <g fill="#fff" stroke="#1e8449" stroke-width="2">
+    <rect x="755" y="130" width="160" height="58" rx="10"/>
+    <rect x="755" y="221" width="160" height="58" rx="10"/>
+    <rect x="755" y="312" width="160" height="58" rx="10"/>
+  </g>
+  <g text-anchor="middle" font-size="20" fill="#2c3e50">
+    <text x="125" y="166">HTTP API</text>
+    <text x="125" y="257">gRPC</text>
+    <text x="125" y="348">CLI</text>
+    <text x="835" y="166">MongoDB</text>
+    <text x="835" y="257">PostgreSQL</text>
+    <text x="835" y="348">In-memory</text>
+  </g>
+
+  <g fill="none" stroke="#2c3e50" stroke-width="3" marker-end="url(#a)">
+    <path d="M205 159 327 182"/>
+    <path d="M205 250H286"/>
+    <path d="M205 341 327 318"/>
+    <path d="M755 159 633 182"/>
+    <path d="M755 250H674"/>
+    <path d="M755 341 633 318"/>
+  </g>
+  <text x="480" y="452" text-anchor="middle" font-size="18" fill="#444">Arrows show dependencies. They always point inward, and the domain depends on nothing.</text>
+</svg>

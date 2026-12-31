@@ -30,7 +30,8 @@
                 }
             },
             "datePublished": "2026-05-16",
-            "dateModified": "2026-08-22",
+            "dateModified": "2026-12-31",
+            "image": "https://ilmaniqbal.com/img/hexagonal-1.svg",
             "description": "Walks through building a product-management microservice in Go using hexagonal architecture, CQRS, interfaces, gin, zerolog, uuid, mongodb, uber/fx for dependency injection, and integration testing with Testcontainers.",
             "keywords": "Go, Golang, Hexagonal Architecture, Ports and Adapters, CQRS, uber/fx, fx.Provide, fx.Invoke, gin, zerolog, uuid, mongodb, testcontainers, dependency injection, microservice",
             "mainEntityOfPage": {
@@ -84,6 +85,9 @@
                 <strong>Prerequisites:</strong> If you are new to Go or want to brush up on goroutines, channels, mutexes, context, or multi-module workspaces, read the companion guide: <a href="go-fundamentals.html"><strong>Go Fundamentals — The Complete Guide to Core Concepts, Concurrency, and Tooling</strong></a>.
             </p>
         </div>
+
+        <img src="img/hexagonal-1.svg" width="960" height="480" style="height: auto;"
+            alt="Hexagonal architecture: the domain in the centre, the application layer around it, inbound adapters on the left and outbound adapters on the right, with all dependencies pointing inward" />
 
         <hr />
 
@@ -209,6 +213,9 @@ import "cmd/product-management/domain" // or "yourapp/domain"
         <p>
             The two sides can use different code paths and even different data stores. In our service, we structure use cases into <code>ProductCommandService</code> and <code>ProductQueryService</code>, allowing each side to evolve independently.
         </p>
+
+        <img src="img/hexagonal-2.svg" width="960" height="360" style="height: auto;"
+            alt="CQRS: POST requests go to ProductCommandService and GET requests go to ProductQueryService, and both use the ProductRepository port" />
 
         <h3>Project Layout Conventions</h3>
         <p>
